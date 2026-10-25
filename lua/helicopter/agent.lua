@@ -242,6 +242,33 @@ end
 ---@field private _request_handlers table<string, function>
 M.Session = {}
 
+---@param fun fun(cb:function)
+---@param callback? function
+function M.Session:exec_function(fun, callback)
+	local to_exec = function()
+		local new_callback = function(json_response)
+			self._queue:pop()
+
+			if callback then
+				callback(json_response)
+			end
+
+			if not self._queue:empty() then
+				local next = self._queue:peek()
+				next()
+			end
+		end
+		fun(new_callback)
+	end
+
+	self._queue:push(to_exec)
+
+	if self._queue:size() == 1 then
+		to_exec()
+	end
+	return self
+end
+
 ---@param server Server
 ---@param params JsonObject
 ---@param callback? Callback
@@ -257,22 +284,14 @@ function M.Session:new(server, params, callback)
 
 	setmetatable(new_session, { __index = self })
 
-	new_session._queue:push("~")
-
 	local json_request = build_request("session/new", params)
-
-	server:_send_request(json_request, function(json_response)
+	new_session:exec_function(function(cb)
+		server:_send_request(json_request, cb)
+	end, function(json_response)
 		-- TODO: setup the session object
-		new_session._queue:pop()
-
 		new_session._id = json_response.sessionId
 		if callback then
 			callback(json_response)
-		end
-
-		if not new_session._queue:empty() then
-			local next = new_session._queue:peek()
-			next()
 		end
 	end)
 
@@ -284,7 +303,7 @@ end
 ---@param callback? Callback
 ---@return self
 function M.Session:set_config_option(id, value, callback)
-	local set_config_cmd = function()
+	self:exec_function(function(cb)
 		local params = {
 			sessionId = self._id,
 			configId = id,
@@ -293,23 +312,8 @@ function M.Session:set_config_option(id, value, callback)
 		}
 
 		local json_request = build_request("session/set_config_option", params)
-		self._server:_send_request(json_request, function(json_response)
-			self._queue:pop()
-
-			if callback then
-				callback(json_response)
-			end
-
-			if not self._queue:empty() then
-				local next = self._queue:peek()
-				next()
-			end
-		end)
-	end
-	self._queue:push(set_config_cmd)
-	if self._queue:size() == 1 then
-		set_config_cmd()
-	end
+		self._server:_send_request(json_request, cb)
+	end, callback)
 	return self
 end
 
@@ -317,25 +321,10 @@ end
 ---@param callback? Callback
 ---@return self
 function M.Session:prompt(content_blocks, callback)
-	local prompt_cmd = function()
+	self:exec_function(function(cb)
 		local json_request = build_request("session/prompt", { sessionId = self._id, prompt = content_blocks })
-		self._server:_send_request(json_request, function(json_response)
-			self._queue:pop()
-
-			if callback then
-				callback(json_response)
-			end
-
-			if not self._queue:empty() then
-				local next = self._queue:peek()
-				next()
-			end
-		end)
-	end
-	self._queue:push(prompt_cmd)
-	if self._queue:size() == 1 then
-		prompt_cmd()
-	end
+		self._server:_send_request(json_request, cb)
+	end, callback)
 	return self
 end
 
@@ -396,20 +385,16 @@ end
 ---@package
 ---@param callback? Callback
 function M.Session:_delete(callback)
-	local delete_cmd = function()
+	self:exec_function(function(cb)
 		local json_request = build_request("session/delete", { sessionId = self._id })
-		self._server:_send_request(json_request, function(json_response)
-			self._queue:clear()
-			-- TODO: do other cleanup activities
-			if callback then
-				callback(json_response)
-			end
-		end)
-	end
-	self._queue:push(delete_cmd)
-	if self._queue:size() == 1 then
-		delete_cmd()
-	end
+		self._server:_send_request(json_request, cb)
+	end, function(json_response)
+		self._queue:clear()
+		-- TODO: do other cleanup activities
+		if callback then
+			callback(json_response)
+		end
+	end)
 end
 
 --- Session Requests ---
