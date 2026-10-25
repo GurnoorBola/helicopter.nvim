@@ -279,6 +279,40 @@ function M.Session:new(server, params, callback)
 	return new_session
 end
 
+---@param id string
+---@param value boolean|string
+---@param callback? Callback
+---@return self
+function M.Session:set_config_option(id, value, callback)
+	local set_config_cmd = function()
+		local params = {
+			sessionId = self._id,
+			configId = id,
+			type = type(value),
+			value = value,
+		}
+
+		local json_request = build_request("session/set_config_option", params)
+		self._server:_send_request(json_request, function(json_response)
+			self._queue:pop()
+
+			if callback then
+				callback(json_response)
+			end
+
+			if not self._queue:empty() then
+				local next = self._queue:peek()
+				next()
+			end
+		end)
+	end
+	self._queue:push(set_config_cmd)
+	if self._queue:size() == 1 then
+		set_config_cmd()
+	end
+	return self
+end
+
 ---@param content_blocks JsonObject[]
 ---@param callback? Callback
 ---@return self

@@ -1,5 +1,6 @@
 local Servers = require("helicopter.servers")
 local Session = require("helicopter.agent").Session
+local Json = require("helicopter.json")
 local M = {}
 
 -- Managed Sessions are an abstraction for sessions that provide convenience features such as storing chat history
@@ -11,6 +12,7 @@ local M = {}
 ---@field cwd string
 ---@field history table
 ---@field stale boolean
+---@field session_config table[]
 ---@field package session Session
 ---@field package update_callbacks UpdateInfo[]
 local ManagedSession = {}
@@ -18,18 +20,31 @@ local ManagedSession = {}
 ---@package
 ---@param name string
 ---@param cwd string
----@param session Session
+---@param callback? Callback
 ---@return ManagedSession
-function ManagedSession:new(name, cwd, session)
-	---@type ManagedSession
+function ManagedSession:new(name, cwd, callback)
 	local new_session_data = {
 		name = name,
 		cwd = cwd,
 		history = {},
 		stale = false,
-		session = session,
+		session_config = {},
 		update_callbacks = {},
 	}
+	local server = Servers.get_server()
+	local session = server:new_session({
+		cwd = cwd,
+		mcpServers = {
+			-- TODO: configure mcp servers to give new sessions
+		},
+	}, function(json_response)
+		new_session_data.session_config = json_response.configOptions
+		if callback then
+			callback(json_response)
+		end
+	end)
+	new_session_data.session = session
+
 	setmetatable(new_session_data, { __index = self })
 	new_session_data.update_callbacks = new_session_data:on_update(function(json_response)
 		new_session_data:handle_update(json_response)
@@ -83,6 +98,18 @@ function ManagedSession:del_update_callbacks(update_info_list)
 	end
 end
 
+---@param id string
+---@param value boolean|string
+---@param callback? Callback
+function ManagedSession:set_config_option(id, value, callback)
+	self.session:set_config_option(id, value, function(json_response)
+		self.session_config = json_response.configOptions
+		if callback then
+			callback(json_response)
+		end
+	end)
+end
+
 -- TODO:
 
 ---@class ResourceLink
@@ -128,14 +155,7 @@ local active_session = nil
 ---@param callback? Callback
 ---@return ManagedSession
 function M.new_session(name, cwd, callback)
-	local server = Servers.get_server()
-	local session = server:new_session({
-		cwd = cwd,
-		mcpServers = {
-			-- TODO: configure mcp servers to give new sessions
-		},
-	}, callback)
-	local session_data = ManagedSession:new(name, cwd, session)
+	local session_data = ManagedSession:new(name, cwd, callback)
 	session_map[name] = session_data
 	return session_data
 end

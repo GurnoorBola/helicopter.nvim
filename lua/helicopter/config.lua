@@ -23,4 +23,12 @@ M.initialize_request = {
 	},
 }
 
+M.default_model = { id = "model", value = "opencode/glm-5.3-flash-free" }
+
+M.default_ask_model = nil
+
+M.default_act_model = nil
+
+M.default_helicopter_model = nil
+
 return M
