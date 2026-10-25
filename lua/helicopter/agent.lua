@@ -242,23 +242,18 @@ end
 ---@field private _request_handlers table<string, function>
 M.Session = {}
 
----@param fun fun(cb:function)
----@param callback? function
-function M.Session:exec_function(fun, callback)
+---@param fun fun(epilogue:function)
+function M.Session:exec_function(fun)
 	local to_exec = function()
-		local new_callback = function(json_response)
+		local epilogue = function(json_response)
 			self._queue:pop()
-
-			if callback then
-				callback(json_response)
-			end
 
 			if not self._queue:empty() then
 				local next = self._queue:peek()
 				next()
 			end
 		end
-		fun(new_callback)
+		fun(epilogue)
 	end
 
 	self._queue:push(to_exec)
@@ -285,14 +280,15 @@ function M.Session:new(server, params, callback)
 	setmetatable(new_session, { __index = self })
 
 	local json_request = build_request("session/new", params)
-	new_session:exec_function(function(cb)
-		server:_send_request(json_request, cb)
-	end, function(json_response)
-		-- TODO: setup the session object
-		new_session._id = json_response.sessionId
-		if callback then
-			callback(json_response)
-		end
+	new_session:exec_function(function(epilogue)
+		server:_send_request(json_request, function(json_response)
+			-- TODO: setup the session object
+			new_session._id = json_response.sessionId
+			if callback then
+				callback(json_response)
+			end
+			epilogue()
+		end)
 	end)
 
 	return new_session
@@ -303,7 +299,7 @@ end
 ---@param callback? Callback
 ---@return self
 function M.Session:set_config_option(id, value, callback)
-	self:exec_function(function(cb)
+	self:exec_function(function(epilogue)
 		local params = {
 			sessionId = self._id,
 			configId = id,
@@ -312,8 +308,13 @@ function M.Session:set_config_option(id, value, callback)
 		}
 
 		local json_request = build_request("session/set_config_option", params)
-		self._server:_send_request(json_request, cb)
-	end, callback)
+		self._server:_send_request(json_request, function(json_response)
+			if callback then
+				callback(json_response)
+			end
+			epilogue()
+		end)
+	end)
 	return self
 end
 
@@ -321,10 +322,15 @@ end
 ---@param callback? Callback
 ---@return self
 function M.Session:prompt(content_blocks, callback)
-	self:exec_function(function(cb)
+	self:exec_function(function(epilogue)
 		local json_request = build_request("session/prompt", { sessionId = self._id, prompt = content_blocks })
-		self._server:_send_request(json_request, cb)
-	end, callback)
+		self._server:_send_request(json_request, function(json_response)
+			if callback then
+				callback(json_response)
+			end
+			epilogue()
+		end)
+	end)
 	return self
 end
 
@@ -385,15 +391,15 @@ end
 ---@package
 ---@param callback? Callback
 function M.Session:_delete(callback)
-	self:exec_function(function(cb)
+	self:exec_function(function()
 		local json_request = build_request("session/delete", { sessionId = self._id })
-		self._server:_send_request(json_request, cb)
-	end, function(json_response)
-		self._queue:clear()
-		-- TODO: do other cleanup activities
-		if callback then
-			callback(json_response)
-		end
+		self._server:_send_request(json_request, function(json_response)
+			self._queue:clear()
+			-- TODO: do other cleanup activities
+			if callback then
+				callback(json_response)
+			end
+		end)
 	end)
 end
 
