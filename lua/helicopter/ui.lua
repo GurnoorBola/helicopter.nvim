@@ -2,7 +2,6 @@ local M = {}
 
 local Config = require("helicopter.config")
 local Utils = require("helicopter.utils")
-local SessionManager = require("helicopter.session_manager")
 local Popup = require("nui.popup")
 local NuiLine = require("nui.line")
 local Layout = require("nui.layout")
@@ -138,7 +137,9 @@ function M.hide_notifications()
 end
 
 -- TODO:
--- prompt window floating
+-- prompt window
+-- can be floating or to the side
+-- toggle with keybind
 
 ---@class Chat
 ---@field history NuiPopup
@@ -164,6 +165,10 @@ function Chat:new(managed_session)
 	chat.history = Popup({
 		enter = false,
 		focusable = true,
+		buf_options = {
+			modifiable = false,
+			filetype = "markdown",
+		},
 		border = {
 			style = "double",
 			text = {
@@ -218,22 +223,47 @@ function Chat:open(on_submit)
 
 	self.history.border:set_text("top", self.managed_session.name, "center")
 
-	vim.api.nvim_buf_call(self.history.bufnr, function()
-		vim.cmd(":set wrap")
-	end)
+	vim.wo[self.history.winid].wrap = true
+	vim.wo[self.history.winid].signcolumn = "no"
 
 	self.input:map("i", "<CR>", function()
 		local lines = vim.api.nvim_buf_get_lines(self.input.bufnr, 0, -1, false)
 		local flat_lines = Utils.flatten_str_arr(lines)
 		vim.api.nvim_buf_set_lines(self.input.bufnr, 0, -1, false, {})
 
+		vim.bo[self.history.bufnr].modifiable = true
+		lines[1] = "  " .. lines[1]
+		vim.api.nvim_buf_set_lines(self.history.bufnr, -1, -1, false, lines)
+		vim.api.nvim_buf_set_lines(self.history.bufnr, -1, -1, false, { "", "󰚩  " })
+		vim.bo[self.history.bufnr].modifiable = false
+
 		self.managed_session:prompt({ {
 			text = flat_lines,
-		} })
+		} }, function()
+			vim.bo[self.history.bufnr].modifiable = true
+			vim.api.nvim_buf_set_lines(self.history.bufnr, -1, -1, false, { "", "---", "" })
+			vim.bo[self.history.bufnr].modifiable = false
+			-- optionally render markdown using markview
+			if package.loaded["markview"] then
+				local render = require("markview").strict_render
+				render:clear(self.history.bufnr)
+				render:render(self.history.bufnr)
+			end
+		end)
 
 		if on_submit then
 			on_submit(flat_lines)
 		end
+
+		vim.cmd.stopinsert()
+	end)
+
+	self.input:map("n", "<C-k>", function()
+		vim.api.nvim_set_current_win(self.history.winid)
+	end)
+
+	self.history:map("n", "<C-j>", function()
+		vim.api.nvim_set_current_win(self.input.winid)
 	end)
 end
 
@@ -260,6 +290,7 @@ end
 
 ---@param session_update JsonObject
 function Chat:update(session_update)
+	vim.bo[self.history.bufnr].modifiable = true
 	vim.api.nvim_buf_call(self.history.bufnr, function()
 		vim.cmd(":$")
 	end)
@@ -268,6 +299,7 @@ function Chat:update(session_update)
 	if handler then
 		handler(self, session_update)
 	end
+	vim.bo[self.history.bufnr].modifiable = false
 end
 
 function Chat:close()
@@ -291,9 +323,8 @@ function Chat:show()
 		autocmdinfo.id = vim.api.nvim_create_autocmd(autocmdinfo.event, autocmdinfo.options)
 	end
 	self.layout:show()
-	vim.api.nvim_buf_call(self.history.bufnr, function()
-		vim.cmd(":set wrap")
-	end)
+	vim.wo[self.history.winid].wrap = true
+	vim.wo[self.history.winid].signcolumn = "no"
 end
 
 -- code to manage multiple active chat instances
@@ -321,12 +352,25 @@ function M.chat_open(managed_session)
 		new_chat:on("VimResized", {
 			callback = function()
 				new_chat.layout:update(new_chat.config.options, new_chat.config.box)
+				if package.loaded["markview"] then
+					local render = require("markview").strict_render
+					render:clear(new_chat.history.bufnr)
+					render:render(new_chat.history.bufnr)
+				end
 			end,
 		})
 
 		new_chat:on("QuitPre", {
 			callback = function()
 				M.chat_close()
+			end,
+		})
+
+		new_chat:on("BufEnter", {
+			callback = function(event_args)
+				if event_args.buf ~= new_chat.history.bufnr and event_args.buf ~= new_chat.input.bufnr then
+					M.chat_hide()
+				end
 			end,
 		})
 
