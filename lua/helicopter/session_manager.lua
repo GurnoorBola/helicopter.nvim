@@ -1,6 +1,5 @@
 local Servers = require("helicopter.servers")
 local Session = require("helicopter.agent").Session
-local Json = require("helicopter.json")
 local M = {}
 
 -- Managed Sessions are an abstraction for sessions that provide convenience features such as storing chat history
