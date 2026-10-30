@@ -8,6 +8,10 @@ local Layout = require("nui.layout")
 
 local ns_id = vim.api.nvim_create_namespace("helicopter")
 
+local USER_ICON = "  "
+local AGENT_ICON = "󰚩  "
+local PROMPT_ICON = " "
+
 -- highlights
 
 ---@enum Highlight
@@ -216,12 +220,18 @@ end
 ---@param on_submit? fun(value:string)
 function Chat:open(on_submit)
 	self.layout:mount()
+	vim.api.nvim_input("i")
 
 	self.update_callbacks = self.managed_session:on_update(function(json_response)
 		self:update(json_response)
 	end)
 
 	self.history.border:set_text("top", self.managed_session.name, "center")
+	vim.api.nvim_buf_set_extmark(self.input.bufnr, ns_id, 0, 0, {
+		virt_text = { { PROMPT_ICON, Highlight.Standard } },
+		virt_text_pos = "inline",
+		right_gravity = false,
+	})
 
 	vim.wo[self.history.winid].wrap = true
 	vim.wo[self.history.winid].signcolumn = "no"
@@ -230,17 +240,53 @@ function Chat:open(on_submit)
 		local lines = vim.api.nvim_buf_get_lines(self.input.bufnr, 0, -1, false)
 		local flat_lines = Utils.flatten_str_arr(lines)
 		vim.api.nvim_buf_set_lines(self.input.bufnr, 0, -1, false, {})
+		vim.api.nvim_input("i")
 
 		vim.bo[self.history.bufnr].modifiable = true
-		lines[1] = "  " .. lines[1]
+		local num_lines = vim.api.nvim_buf_line_count(self.history.bufnr)
+		local last_line_index = num_lines == 0 and 0 or num_lines - 1
+		vim.api.nvim_buf_set_extmark(self.history.bufnr, ns_id, last_line_index, 0, {
+			virt_text = { { USER_ICON, Highlight.Info } },
+			virt_text_pos = "inline",
+			right_gravity = false,
+		})
+
+		vim.api.nvim_buf_set_text(self.history.bufnr, last_line_index, 0, last_line_index, 0, { lines[1] })
+		table.remove(lines, 1)
+
 		vim.api.nvim_buf_set_lines(self.history.bufnr, -1, -1, false, lines)
-		vim.api.nvim_buf_set_lines(self.history.bufnr, -1, -1, false, { "", "󰚩  " })
+
+		vim.api.nvim_buf_set_lines(self.history.bufnr, -1, -1, false, { "", "" })
+
+		local agent_line_start = vim.api.nvim_buf_line_count(self.history.bufnr) - 1
+
+		local agent_icon_id = vim.api.nvim_buf_set_extmark(self.history.bufnr, ns_id, agent_line_start, 0, {
+			virt_text = { { AGENT_ICON, Highlight.Muted } },
+			virt_text_pos = "inline",
+			right_gravity = false,
+		})
+
 		vim.bo[self.history.bufnr].modifiable = false
 
 		self.managed_session:prompt({ {
 			text = flat_lines,
-		} }, function()
+		} }, function(json_response)
 			vim.bo[self.history.bufnr].modifiable = true
+
+			vim.api.nvim_buf_del_extmark(self.history.bufnr, ns_id, agent_icon_id)
+
+			if json_response.stopReason == "end_turn" then
+				vim.api.nvim_buf_set_extmark(self.history.bufnr, ns_id, agent_line_start, 0, {
+					virt_text = { { AGENT_ICON, Highlight.Success } },
+					virt_text_pos = "inline",
+				})
+			else
+				vim.api.nvim_buf_set_extmark(self.history.bufnr, ns_id, agent_line_start, 0, {
+					virt_text = { { AGENT_ICON, Highlight.Error } },
+					virt_text_pos = "inline",
+				})
+			end
+
 			vim.api.nvim_buf_set_lines(self.history.bufnr, -1, -1, false, { "", "---", "" })
 			vim.bo[self.history.bufnr].modifiable = false
 			-- optionally render markdown using markview
@@ -264,6 +310,7 @@ function Chat:open(on_submit)
 
 	self.history:map("n", "<C-j>", function()
 		vim.api.nvim_set_current_win(self.input.winid)
+		vim.api.nvim_input("i")
 	end)
 end
 
@@ -279,10 +326,21 @@ chat_update_handler["agent_message_chunk"] = function(chat, session_update)
 		local new_lines = vim.split(content.text, "\n")
 
 		local last_line = vim.api.nvim_buf_get_lines(chat.history.bufnr, -2, -1, false)[1]
+		local last_line_index = vim.api.nvim_buf_line_count(chat.history.bufnr) - 1
+		local last_line_len = #last_line
 
-		new_lines[1] = last_line .. new_lines[1]
+		vim.api.nvim_buf_set_text(
+			chat.history.bufnr,
+			last_line_index,
+			last_line_len,
+			last_line_index,
+			last_line_len,
+			{ new_lines[1] }
+		)
 
-		vim.api.nvim_buf_set_lines(chat.history.bufnr, -2, -1, false, new_lines)
+		table.remove(new_lines, 1)
+
+		vim.api.nvim_buf_set_lines(chat.history.bufnr, -1, -1, false, new_lines)
 	else
 		vim.notify("ui: unrecognized content type")
 	end
