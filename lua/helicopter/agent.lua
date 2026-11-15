@@ -164,16 +164,44 @@ end
 
 ---@return number
 function M.Server:start()
-	self._id = vim.fn.jobstart(Config.agent_start_cmd, {
+	local root_dir = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":h:h:h")
+	local agent_spawn_path = root_dir .. "/c/spawn_sandboxed_agent"
+
+	local start_cmd = {}
+	table.insert(start_cmd, agent_spawn_path)
+	for _, value in ipairs(Config.agent_start_cmd) do
+		table.insert(start_cmd, value)
+	end
+
+	-- build env vars
+	local home = os.getenv("HOME")
+	if Config.agent_data_dir[1] ~= "/" then
+		Config.agent_data_dir = home .. "/" .. Config.agent_data_dir
+	end
+
+	for i, dir in ipairs(Config.agent_writable) do
+		if dir:sub(1, 1) ~= "/" then
+			Config.agent_writable[i] = home .. "/" .. Config.agent_writable[i]
+		end
+	end
+
+	self._id = vim.fn.jobstart(start_cmd, {
 		on_stdout = function(_, data, _)
 			local lines = self:_get_lines(data)
 			for _, str_received in ipairs(lines) do
 				self:_on_receive(str_received)
 			end
 		end,
+		on_stderr = function(_, data, _)
+			Utils.print_arr(data)
+		end,
 		on_exit = function()
 			print("Server shutdown!")
 		end,
+		env = {
+			AGENT_DATADIR = Config.agent_data_dir,
+			AGENT_WRITABLE = table.concat(Config.agent_writable, ":"),
+		},
 	})
 	return self._id
 end
