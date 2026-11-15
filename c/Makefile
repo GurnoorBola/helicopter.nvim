@@ -1,9 +1,15 @@
-.PHONY: all clean
+.PHONY: all clean 
 
-all: spawn_sandboxed_agent
+BUILDDIR := bin/
+SANDBOX := $(BUILDDIR)spawn_sandboxed_agent
 
-spawn_sandboxed_agent: spawn_sandboxed_agent.c
+
+all: sandbox
+
+sandbox: $(SANDBOX)
+
+$(SANDBOX): spawn_sandboxed_agent.c
 	$(CC) -o $@ $^
 
 clean:
-	rm -f *.o spawn_sandboxed_agent
+	rm -f *.o $(SANDBOX)

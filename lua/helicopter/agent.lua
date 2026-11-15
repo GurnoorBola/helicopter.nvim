@@ -165,7 +165,7 @@ end
 ---@return number
 function M.Server:start()
 	local root_dir = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":h:h:h")
-	local agent_spawn_path = root_dir .. "/c/spawn_sandboxed_agent"
+	local agent_spawn_path = root_dir .. "/c/bin/spawn_sandboxed_agent"
 
 	local start_cmd = {}
 	table.insert(start_cmd, agent_spawn_path)

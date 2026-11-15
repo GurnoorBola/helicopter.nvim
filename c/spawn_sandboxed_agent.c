@@ -1,9 +1,7 @@
 #define _GNU_SOURCE
 #include <errno.h>
-#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <sys/types.h>
 #include <unistd.h>
 #include <linux/landlock.h>
 #include <sys/syscall.h>
@@ -67,7 +65,8 @@ int setup_landlock() {
         return 1;
     }
 
-    struct landlock_path_beneath_attr path_beneath = {
+    // writable directories
+    struct landlock_path_beneath_attr writable_beneath = {
         .allowed_access = 
             LANDLOCK_ACCESS_FS_WRITE_FILE |
             LANDLOCK_ACCESS_FS_MAKE_DIR |
@@ -76,22 +75,24 @@ int setup_landlock() {
             LANDLOCK_ACCESS_FS_REMOVE_DIR
     };
 
-    path_beneath.allowed_access &= ruleset_attr.handled_access_fs;
+    writable_beneath.allowed_access &= ruleset_attr.handled_access_fs;
 
-    char* env_var = getenv("AGENT_WRITABLE");
+    char* env_writable = getenv("AGENT_WRITABLE");
 
-    char* agent_writable = malloc(strlen(env_var) + 1);
-    strcpy(agent_writable, env_var);
+    if (env_writable) {
+        char* agent_writable = malloc(strlen(env_writable) + 1);
+        strcpy(agent_writable, env_writable);
 
-    for (char* path = strtok(agent_writable, ":"); path != NULL; path = strtok(NULL, ":")) {
-        if (add_path_beneath(ruleset_fd, path_beneath, path)) {
-            close(ruleset_fd);
-            free(agent_writable);
-            return 1;
+        for (char* path = strtok(agent_writable, ":"); path != NULL; path = strtok(NULL, ":")) {
+            if (add_path_beneath(ruleset_fd, writable_beneath, path)) {
+                close(ruleset_fd);
+                free(agent_writable);
+                return 1;
+            }
         }
-    }
 
-    free(agent_writable);
+        free(agent_writable);
+    }
 
     if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)) {
         perror("Agent: failed to sandbox; failed to set privelages\n");
@@ -113,14 +114,14 @@ int setup_landlock() {
 int main(int argc, char *argv[]) {
     if (argc == 1) {
         fprintf(stderr, "Agent: failed to spawn agent; executable unspecified\n");
-        exit(1);
+        return 1;
     }
 
     char* data_path = getenv("AGENT_DATADIR");
 
     if (mkdir(data_path, 0770) < 0 && errno != EEXIST) {
         perror( "Agent: failed to spawn agent; could not create directory\n");
-        exit(1);
+        return 1;
     }
 
     setup_landlock();

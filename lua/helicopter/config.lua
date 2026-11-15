@@ -3,7 +3,6 @@ local M = {}
 -- The default configuration for Helicopter
 -- use opts to override
 
--- M.agent_start_cmd = { "opencode", "acp" }
 M.agent_start_cmd = { "opencode", "acp" }
 
 -- TODO: this can change based on model so this hardcoded trash is temporary
