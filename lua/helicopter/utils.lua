@@ -106,6 +106,21 @@ function M.get_lines(start_ln, end_ln)
 	return vim.api.nvim_buf_get_lines(0, start_ln - 1, end_ln, true)
 end
 
+---@param path string
+---@return string
+function M.resolve_path(path)
+	local first_char = path:sub(1, 1)
+	if first_char == "~" then
+		local home = os.getenv("HOME")
+		return home .. path:sub(2)
+	elseif first_char ~= "/" then
+		local cwd = os.getenv("PWD")
+		return cwd .. "/" .. path
+	else
+		return path
+	end
+end
+
 -- TODO: change this to display a floating box for input
 function M.prompt_input()
 	return vim.fn.input("> ")

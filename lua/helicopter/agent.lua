@@ -174,15 +174,14 @@ function M.Server:start()
 	end
 
 	-- build env vars
-	local home = os.getenv("HOME")
-	if Config.agent_data_dir[1] ~= "/" then
-		Config.agent_data_dir = home .. "/" .. Config.agent_data_dir
+	Config.agent_data_dir = Utils.resolve_path(Config.agent_data_dir)
+
+	for i, _ in ipairs(Config.agent_writable_dir) do
+		Config.agent_writable_dir[i] = Utils.resolve_path(Config.agent_writable_dir[i])
 	end
 
-	for i, dir in ipairs(Config.agent_writable) do
-		if dir:sub(1, 1) ~= "/" then
-			Config.agent_writable[i] = home .. "/" .. Config.agent_writable[i]
-		end
+	for i, _ in ipairs(Config.agent_writable_file) do
+		Config.agent_writable_file[i] = Utils.resolve_path(Config.agent_writable_file[i])
 	end
 
 	self._id = vim.fn.jobstart(start_cmd, {
@@ -200,7 +199,8 @@ function M.Server:start()
 		end,
 		env = {
 			AGENT_DATADIR = Config.agent_data_dir,
-			AGENT_WRITABLE = table.concat(Config.agent_writable, ":"),
+			AGENT_WRITABLE_DIR = table.concat(Config.agent_writable_dir, ":"),
+			AGENT_WRITABLE_FILE = table.concat(Config.agent_writable_file, ":"),
 		},
 	})
 	return self._id

@@ -3,13 +3,15 @@ local M = {}
 -- The default configuration for Helicopter
 -- use opts to override
 
+-- TODO: this can change based on model so this hardcoded trash is temporary
+-- will come up with a better way to set up based on the agent provider
+
 M.agent_start_cmd = { "opencode", "acp" }
 
--- TODO: this can change based on model so this hardcoded trash is temporary
+M.agent_data_dir = "~/.helicopter"
 
-M.agent_data_dir = ".helicopter"
-
-M.agent_writable = { ".local", ".cache", ".config", "/dev", "/tmp", ".opencode" }
+M.agent_writable_dir = { "~/.local", "~/.cache", "/tmp", "~/.opencode" }
+M.agent_writable_file = { "/dev/null" }
 
 M.notification_len = 3
 
