@@ -3,15 +3,25 @@
 -- Should store in a table
 local M = {}
 
-local Config = require("helicopter.config")
-local Servers = require("helicopter.servers")
-local Ui = require("helicopter.ui")
-
-M.ask = require("helicopter.ask")
+M.enabled = false
 
 function M.setup(opts)
+	local Config = require("helicopter.config")
 	opts = opts or {}
 	Config = setmetatable(opts, { __index = Config })
+end
+
+function M.enable_plugin()
+	if M.enabled then
+		return
+	end
+
+	local Config = require("helicopter.config")
+	local Servers = require("helicopter.servers")
+	local Ui = require("helicopter.ui")
+
+	M.ask = require("helicopter.ask")
+
 	local server = Servers.start_server(Config.agent_start_cmd)
 
 	local client_title = Config.initialize_request.clientInfo.title
@@ -36,11 +46,23 @@ function M.setup(opts)
 					{ str = agent_title, status = "HelicopterInfo" },
 				})
 			end
+			M.enabled = true
 		else
 			Ui.notify("Failed to initalize. Stopping server...", "HelicopterError")
 			server:stop()
 		end
 	end)
+end
+
+function M.disable_plugin()
+	local Ui = require("helicopter.ui")
+	local Servers = require("helicopter.servers")
+	Ui.notify("Disabling plugin...", "HelicopterInfo")
+
+	-- TODO: proper cleanup beyond stopping server
+
+	Servers.stop_server()
+	M.enabled = false
 end
 
 return M

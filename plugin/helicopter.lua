@@ -1,6 +1,26 @@
-local Helicopter = require("helicopter")
-
 -- Ask a question in chat
-vim.api.nvim_create_user_command("Ask", Helicopter.ask.ask, { nargs = "?", range = true })
+-- vim.api.nvim_create_user_command("Ask", require("helicopter").ask.ask, { nargs = "?", range = true })
+
 --
 -- vim.api.nvim_create_user_command("AgentHealth", agent.check_health, {})
+
+local function handle_command(opts)
+	local Helicopter = require("helicopter")
+	if #opts.fargs == 0 then
+		if Helicopter.enabled then
+			Helicopter.disable_plugin()
+		else
+			Helicopter.enable_plugin()
+		end
+		return
+	end
+
+	Helicopter.enable_plugin()
+
+	if opts.fargs[1] == "Ask" then
+		Helicopter.ask.ask(opts)
+	end
+end
+
+-- Utilize helicopter's functionality
+vim.api.nvim_create_user_command("Helicopter", handle_command, { nargs = "*", range = true })
