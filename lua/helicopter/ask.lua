@@ -26,7 +26,7 @@ function M.ask(opts)
 		return
 	end
 
-	if active_session == nil or (#opts.fargs == 2 and opts.fargs[2] == "new") then
+	if active_session == nil or (#opts.fargs == 1 and opts.fargs[1] == "new") then
 		local session_name = "ask_sess#" .. id
 		id = id + 1
 
@@ -45,9 +45,6 @@ function M.ask(opts)
 		else
 			managed_session:set_config_option(Config.default_model.id, Config.default_model.value, function()
 				Ui.notify("using model " .. Config.default_model.value, "HelicopterStandard")
-			end)
-			managed_session:set_config_option(Config.default_agent.id, Config.default_agent.value, function()
-				Ui.notify("Agent: " .. Config.default_agent.value, "HelicopterStandard")
 			end)
 		end
 
