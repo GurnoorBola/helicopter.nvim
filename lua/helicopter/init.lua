@@ -3,15 +3,28 @@
 -- Should store in a table
 local M = {}
 
-local Config = require("helicopter.config")
-local Servers = require("helicopter.servers")
-local Ui = require("helicopter.ui")
+M.enabled = false
 
-M.ask = require("helicopter.ask")
+local Config = require("helicopter.config")
 
 function M.setup(opts)
 	opts = opts or {}
 	Config = setmetatable(opts, { __index = Config })
+end
+
+function M.enable_plugin()
+	if M.enabled then
+		return
+	end
+
+	local Config = require("helicopter.config")
+	local Servers = require("helicopter.servers")
+	local Ui = require("helicopter.ui")
+
+	M.ask = require("helicopter.ask")
+
+	Ui.show_notifications()
+
 	local server = Servers.start_server(Config.agent_start_cmd)
 
 	local client_title = Config.initialize_request.clientInfo.title
@@ -36,11 +49,27 @@ function M.setup(opts)
 					{ str = agent_title, status = "HelicopterInfo" },
 				})
 			end
+			M.enabled = true
 		else
 			Ui.notify("Failed to initalize. Stopping server...", "HelicopterError")
 			server:stop()
 		end
 	end)
+end
+
+function M.disable_plugin()
+	local Ui = require("helicopter.ui")
+	local Servers = require("helicopter.servers")
+	Servers.stop_server()
+	require("helicopter.session_manager").cleanup()
+	Ui.cleanup_chats()
+
+	Ui.notify("Disabled plugin... Goodbye", "HelicopterHint")
+	vim.defer_fn(function()
+		Ui.cleanup_notifications()
+	end, Config.notification_len * 1000)
+
+	M.enabled = false
 end
 
 return M

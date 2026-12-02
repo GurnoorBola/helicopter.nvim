@@ -135,9 +135,25 @@ function M.notify(str, status)
 	end, Config.notification_len * 1000)
 end
 
+function M.show_notifications()
+	if not hidden then
+		return
+	end
+	hidden = false
+	notification_popup:mount()
+end
+
 function M.hide_notifications()
+	if hidden then
+		return
+	end
 	hidden = true
 	notification_popup:unmount()
+end
+
+function M.cleanup_notifications()
+	M.hide_notifications()
+	notifications:clear()
 end
 
 -- TODO:
@@ -271,6 +287,11 @@ function Chat:open(on_submit)
 		self.managed_session:prompt({ {
 			text = flat_lines,
 		} }, function(json_response)
+			if not self.history.bufnr then
+				-- this means that the UI was cleaned up before session could finish
+				return
+			end
+
 			vim.bo[self.history.bufnr].modifiable = true
 
 			vim.api.nvim_buf_del_extmark(self.history.bufnr, ns_id, agent_icon_id)
@@ -452,13 +473,18 @@ function M.chat_append_input_text(lines)
 	vim.api.nvim_buf_set_lines(open_chat.input.bufnr, -1, -1, false, lines)
 end
 
+---@param chat Chat
+local function cleanup_chat(chat)
+	chat:close()
+	local name = chat.managed_session.name
+	active_chats[name] = nil
+end
+
 function M.chat_close()
 	if not open_chat then
 		error("ui: cannot close; no open chat")
 	end
-	open_chat:close()
-	local name = open_chat.managed_session.name
-	active_chats[name] = nil
+	cleanup_chat(open_chat)
 	open_chat = nil
 end
 
@@ -468,6 +494,18 @@ function M.chat_hide()
 	end
 	open_chat:hide()
 	open_chat = nil
+end
+
+function M.cleanup_chats()
+	for _, chat in pairs(active_chats) do
+		cleanup_chat(chat)
+	end
+	open_chat = nil
+end
+
+function M.cleanup()
+	M.cleanup_chats()
+	M.cleanup_notifications()
 end
 
 -- TODO: diff mode

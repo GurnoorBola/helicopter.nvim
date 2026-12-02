@@ -194,9 +194,6 @@ function M.Server:start()
 		on_stderr = function(_, data, _)
 			Utils.print_arr(data)
 		end,
-		on_exit = function()
-			print("Server shutdown!")
-		end,
 		env = {
 			AGENT_DATADIR = Config.agent_data_dir,
 			AGENT_WRITABLE_DIR = table.concat(Config.agent_writable_dir, ":"),
@@ -230,6 +227,10 @@ function M.Server:authenticate(method_id, callback)
 		-- execute appropriate authentication logic
 		callback(json_response)
 	end)
+end
+
+function M.Server:get_id()
+	return self._id
 end
 
 ---@param params JsonObject

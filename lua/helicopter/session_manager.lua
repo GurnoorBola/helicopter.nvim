@@ -186,4 +186,11 @@ function M.del_managed_session(name)
 	session_map[name] = nil
 end
 
+function M.cleanup()
+	for name, _ in pairs(session_map) do
+		M.del_managed_session(name)
+	end
+	active_session = nil
+end
+
 return M

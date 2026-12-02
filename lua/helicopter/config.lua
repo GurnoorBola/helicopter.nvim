@@ -6,9 +6,9 @@ local M = {}
 -- TODO: this can change based on model so this hardcoded trash is temporary
 -- will come up with a better way to set up based on the agent provider
 
-M.agent_start_cmd = { "opencode", "acp" }
-
 M.agent_data_dir = "~/.helicopter"
+
+M.agent_start_cmd = { "opencode", "acp" }
 
 M.agent_writable_dir = { "~/.local", "~/.cache", "/tmp", "~/.opencode" }
 M.agent_writable_file = { "/dev/null" }
@@ -31,7 +31,8 @@ M.initialize_request = {
 	},
 }
 
-M.default_model = { id = "model", value = "opencode/glm-5.3-flash-free" }
+M.default_model = { id = "model", value = "opencode/deepseek-v4.1-flash-free" }
+M.default_agent = { id = "mode", value = "ask" }
 
 M.default_ask_model = nil
 
