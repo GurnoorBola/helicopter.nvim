@@ -1,17 +1,41 @@
 local M = {}
 
+---@class QueueNode
+---@field public next QueueNode
+---@field public prev QueueNode
+---@field public val any
+local QueueNode = {}
+
+---@param next QueueNode|nil
+---@param prev QueueNode|nil
+---@param val any
+---@return QueueNode
+function QueueNode:new(val, next, prev)
+	local new_queue_node = {
+		val = val,
+		next = next,
+		prev = prev,
+	}
+	return setmetatable(new_queue_node, { __index = self })
+end
+
 ---@class Queue
----@field private _front number
----@field private _back number
----@field private _data any[]
+---@field private _head QueueNode
+---@field private _tail QueueNode
+---@field private _size integer
 M.queue = {}
 
 ---@return Queue
 function M.queue:new()
+	local head_sentinel = QueueNode:new(nil, nil, nil)
+	local tail_sentinel = QueueNode:new(nil, nil, nil)
+	head_sentinel.next = tail_sentinel
+	tail_sentinel.prev = head_sentinel
+
 	local new_queue = {
-		_front = 0,
-		_back = 0,
-		_data = {},
+		_head = head_sentinel,
+		_tail = tail_sentinel,
+		_size = 0,
 	}
 	return setmetatable(new_queue, { __index = self, __tostring = M.queue.tostring })
 end
@@ -19,9 +43,13 @@ end
 ---@return string
 function M.queue:tostring()
 	local res = "["
-	res = res .. tostring(self._data[self._front])
-	for i = self._front + 1, self._back - 1, 1 do
-		res = res .. ", " .. tostring(self._data[i])
+	local iterator = self._head.next
+	if not self:empty() then
+		res = res .. tostring(iterator.val)
+		iterator = iterator.next
+	end
+	while iterator ~= self._tail do
+		res = res .. ", " .. tostring(iterator.val)
 	end
 	res = res .. "]\n"
 	return res
@@ -31,13 +59,18 @@ end
 ---@return any[]
 function M.queue:data(reverse)
 	local data = {}
+
 	if reverse then
-		for i = self._back - 1, self._front, -1 do
-			table.insert(data, self._data[i])
+		local iterator = self._tail.prev
+		while iterator ~= self._head do
+			table.insert(data, iterator.val)
+			iterator = iterator.prev
 		end
 	else
-		for i = self._front, self._back - 1, 1 do
-			table.insert(data, self._data[i])
+		local iterator = self._head.next
+		while iterator ~= self._tail do
+			table.insert(data, iterator.val)
+			iterator = iterator.next
 		end
 	end
 	return data
@@ -45,7 +78,7 @@ end
 
 ---@return number
 function M.queue:size()
-	return self._back - self._front
+	return self._size
 end
 
 ---@return boolean
@@ -55,33 +88,57 @@ end
 
 ---@return self
 function M.queue:clear()
-	self._front = 0
-	self._back = 0
-	self._data = {}
+	local head_sentinel = QueueNode:new(nil, nil, nil)
+	local tail_sentinel = QueueNode:new(nil, nil, nil)
+	head_sentinel.next = tail_sentinel
+	tail_sentinel.prev = head_sentinel
+	self._head = head_sentinel
+	self._tail = tail_sentinel
+	self._size = 0
+
 	return self
 end
 
 ---@param val any
 function M.queue:push(val)
-	self._data[self._back] = val
-	self._back = self._back + 1
+	local old_tail = self._tail.prev
+	local to_insert = QueueNode:new(val, self._tail, old_tail)
+	old_tail.next = to_insert
+	self._tail.prev = to_insert
+
+	self._size = self._size + 1
 end
 
 ---@return any
 function M.queue:peek()
 	if not self:empty() then
-		return self._data[self._front]
+		return self._head.next.val
 	end
 end
 
+---@param index? integer
 ---@return any
-function M.queue:pop()
-	if not self:empty() then
-		local val = self:peek()
-		self._data[self._front] = nil
-		self._front = self._front + 1
-		return val
+function M.queue:pop(index)
+	local target = index and index or 0
+	if target >= self._size then
+		error("Queue: failed to pop; invalid index")
 	end
+
+	local iterator = self._head.next
+
+	for _ = 0, target - 1 do
+		iterator = iterator.next
+	end
+
+	local previous = iterator.prev
+	local next = iterator.next
+
+	previous.next = next
+	next.prev = previous
+
+	self._size = self._size - 1
+
+	return iterator.val
 end
 
 function M.flatten_str_arr(arr)
