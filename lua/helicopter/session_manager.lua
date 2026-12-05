@@ -109,6 +109,10 @@ function ManagedSession:set_config_option(id, value, callback)
 	end)
 end
 
+function ManagedSession:cancel()
+	self.session:cancel()
+end
+
 -- TODO:
 
 ---@class ResourceLink
@@ -172,6 +176,15 @@ function M.set_active_session(name)
 end
 
 ---@param name string
+---@return boolean
+function M.managed_session_exists(name)
+	if session_map[name] then
+		return true
+	end
+	return false
+end
+
+---@param name string
 ---@return ManagedSession
 function M.get_managed_session(name)
 	if not session_map[name] then
@@ -191,6 +204,53 @@ function M.cleanup()
 		M.del_managed_session(name)
 	end
 	active_session = nil
+end
+
+local dummy_id = 0
+-- TODO: handle session commands for the current server
+function M.session(opts)
+	local command = opts.fargs[2]
+	if command == "new" then
+		local name, cwd = opts.fargs[3], opts.fargs[4]
+		if not name then
+			name = "default_session#" .. dummy_id
+			dummy_id = dummy_id + 1
+		end
+		if not cwd then
+			cwd = os.getenv("PWD") or io.popen("cd"):read()
+		end
+		M.new_session(name, cwd, function()
+			print("created session: " .. name)
+		end)
+		M.set_active_session(name)
+		return
+	end
+	if command == "active" then
+		if not active_session then
+			print("no active session")
+		else
+			print("active session: " .. active_session.name)
+		end
+		return
+	end
+	if not active_session then
+		print("no active session")
+		return
+	end
+	if command == "set" then
+		local name = opts.fargs[3]
+		if not M.managed_session_exists(name) then
+			print("invalid session name")
+		else
+			M.set_active_session(name)
+			print("set active session: " .. name)
+		end
+		return
+	end
+	if command == "cancel" then
+		-- stops agent turn
+		active_session:cancel()
+	end
 end
 
 return M

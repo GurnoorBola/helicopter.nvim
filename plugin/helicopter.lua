@@ -19,6 +19,10 @@ local function handle_command(opts)
 
 	if opts.fargs[1] == "Ask" then
 		Helicopter.ask.ask(opts)
+	elseif opts.fargs[1] == "Session" then
+		Helicopter.session_manager.session(opts)
+	elseif opts.fargs[1] == "Agent" then
+		-- TODO: low priority
 	end
 end
 

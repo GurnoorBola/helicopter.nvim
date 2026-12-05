@@ -17,11 +17,12 @@ function M.enable_plugin()
 		return
 	end
 
-	local Config = require("helicopter.config")
 	local Servers = require("helicopter.servers")
 	local Ui = require("helicopter.ui")
 
 	M.ask = require("helicopter.ask")
+
+	M.session_manager = require("helicopter.session_manager")
 
 	Ui.show_notifications()
 
