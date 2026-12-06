@@ -267,29 +267,13 @@ end
 ---@field package _server Server
 ---@field package _id string
 ---@field private _event_handlers table<UpdateType, EventHandler>
----@field private _queue Queue
+---@field private _action_queue ActionQueue
 ---@field private _request_handlers table<string, function>
 M.Session = {}
 
 ---@param fun fun(epilogue:function)
 function M.Session:exec_function(fun)
-	local to_exec = function()
-		local epilogue = function(json_response)
-			self._queue:pop()
-
-			if not self._queue:empty() then
-				local next = self._queue:peek()
-				next()
-			end
-		end
-		fun(epilogue)
-	end
-
-	self._queue:push(to_exec)
-
-	if self._queue:size() == 1 then
-		to_exec()
-	end
+	self._action_queue:enqueue(fun)
 	return self
 end
 
@@ -303,7 +287,7 @@ function M.Session:new(server, params, callback)
 		_id = "unset",
 		-- Handlers for when session recieves a notification or request
 		_event_handlers = {},
-		_queue = Utils.queue:new(),
+		_action_queue = Utils.ActionQueue:new(),
 	}
 
 	setmetatable(new_session, { __index = self })
@@ -423,7 +407,7 @@ function M.Session:_delete(callback)
 	self:exec_function(function()
 		local json_request = build_request("session/delete", { sessionId = self._id })
 		self._server:_send_request(json_request, function(json_response)
-			self._queue:clear()
+			self._action_queue:clear()
 			-- TODO: do other cleanup activities
 			if callback then
 				callback(json_response)

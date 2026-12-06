@@ -120,13 +120,13 @@ end
 ---@return any
 function M.queue:pop(index)
 	local target = index and index or 0
-	if target >= self._size then
+	if target < 0 or target >= self._size then
 		error("Queue: failed to pop; invalid index")
 	end
 
 	local iterator = self._head.next
 
-	for _ = 0, target - 1 do
+	for _ = 1, target do
 		iterator = iterator.next
 	end
 
@@ -139,6 +139,107 @@ function M.queue:pop(index)
 	self._size = self._size - 1
 
 	return iterator.val
+end
+
+-- WARN: this "queue" is hardly a queue anymore... probably should change name
+function M.queue:move(index, target)
+	if index < 0 or index >= self._size then
+		error("Queue: failed to move; invalid index")
+	end
+	if target < 0 or target > self._size then
+		error("Queue: failed to move; invalid target")
+	end
+
+	local to_move = self._head.next
+	for _ = 1, index do
+		to_move = to_move.next
+	end
+
+	local target_node = self._head.next
+	for _ = 1, target do
+		target_node = target_node.next
+	end
+
+	-- remove to_move
+	to_move.prev.next = to_move.next
+	to_move.next.prev = to_move.prev
+
+	-- place to_move before target
+	to_move.next = target_node
+	to_move.prev = target_node.prev
+	target_node.prev.next = to_move
+	target_node.prev = to_move
+end
+
+---@class ActionQueue
+---@field private _queue Queue
+---@field private _paused boolean
+M.ActionQueue = {}
+
+function M.ActionQueue:new()
+	local new_action_queue = {
+		_queue = M.queue:new(),
+		_paused = false,
+	}
+	return setmetatable(new_action_queue, { __index = self })
+end
+
+---@param fun fun(epilogue:function)
+---@return self
+function M.ActionQueue:enqueue(fun)
+	local to_exec = function()
+		local epilogue = function()
+			self._queue:pop()
+
+			if not self._paused and not self._queue:empty() then
+				local next = self._queue:peek()
+				next()
+			end
+		end
+		fun(epilogue)
+	end
+
+	self._queue:push(to_exec)
+
+	if not self._paused and self._queue:size() == 1 then
+		to_exec()
+	end
+	return self
+end
+
+---@return self
+function M.ActionQueue:pause()
+	self._paused = true
+	return self
+end
+
+---@return self
+function M.ActionQueue:resume()
+	self._paused = false
+	local to_exec = self._queue:peek()
+	to_exec()
+	return self
+end
+
+---@param index integer
+---@return self
+function M.ActionQueue:remove(index)
+	self._queue:pop(index)
+	return self
+end
+
+--- Move element at index to before the target index
+---@param index integer
+---@param target integer
+---@return self
+function M.ActionQueue:move(index, target)
+	self._queue:move(index, target)
+	return self
+end
+
+-- TODO: this needs to be fixed so that any in-progress actions dont break
+function M.ActionQueue:clear()
+	self._queue:clear()
 end
 
 function M.flatten_str_arr(arr)
