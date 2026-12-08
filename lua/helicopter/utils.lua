@@ -55,6 +55,7 @@ function M.queue:tostring()
 	end
 	while iterator ~= self._tail do
 		res = res .. ", " .. tostring(iterator.val)
+		iterator = iterator.next
 	end
 	res = res .. "]\n"
 	return res
@@ -154,6 +155,9 @@ function M.queue:move(index, target)
 	if target < 0 or target > self._size then
 		error("Queue: failed to move; invalid target")
 	end
+	if index == target then
+		return
+	end
 
 	local to_move = self._head.next
 	for _ = 1, index do
@@ -191,12 +195,14 @@ end
 ---@class ActionQueue
 ---@field private _queue Queue
 ---@field private _paused boolean
+---@field private _busy boolean
 M.ActionQueue = {}
 
 function M.ActionQueue:new()
 	local new_action_queue = {
 		_queue = M.queue:new(),
 		_paused = false,
+		_busy = false,
 	}
 	return setmetatable(new_action_queue, { __index = self })
 end
@@ -204,11 +210,11 @@ end
 --- This function completes the currently running action and kicks off the next action in the queue if it exists
 ---@return self
 function M.ActionQueue:epilogue()
-	self._queue:pop()
-
 	if not self._paused and not self._queue:empty() then
-		local next = self._queue:peek()
+		local next = self._queue:pop()
 		next()
+	else
+		self._busy = false
 	end
 	return self
 end
@@ -226,10 +232,11 @@ function M.ActionQueue:enqueue(action)
 		end,
 	})
 
-	self._queue:push(to_exec)
-
-	if not self._paused and self._queue:size() == 1 then
+	if not self._paused and not self._busy then
+		self._busy = true
 		to_exec()
+	else
+		self._queue:push(to_exec)
 	end
 	return self
 end
@@ -243,15 +250,24 @@ end
 ---@return self
 function M.ActionQueue:resume()
 	self._paused = false
-	local to_exec = self._queue:peek()
-	to_exec()
+	if not self._busy and not self._queue:empty() then
+		local to_exec = self._queue:pop()
+		to_exec()
+	end
 	return self
 end
 
 ---@param index integer
 ---@return self
 function M.ActionQueue:remove(index)
+	local user_paused = self._paused
+	if not user_paused then
+		self:pause()
+	end
 	self._queue:pop(index)
+	if not user_paused then
+		self:resume()
+	end
 	return self
 end
 
@@ -260,11 +276,17 @@ end
 ---@param target integer
 ---@return self
 function M.ActionQueue:move(index, target)
+	local user_paused = self._paused
+	if not user_paused then
+		self:pause()
+	end
 	self._queue:move(index, target)
+	if not user_paused then
+		self:resume()
+	end
 	return self
 end
 
--- TODO: this needs to be fixed so that any in-progress actions dont break
 function M.ActionQueue:clear()
 	self._queue:clear()
 end
