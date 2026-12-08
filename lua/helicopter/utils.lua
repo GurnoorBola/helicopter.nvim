@@ -1,5 +1,10 @@
 local M = {}
 
+---@class Functor
+---@overload fun(...: any):any
+
+---@alias Callable function | Functor
+
 ---@class QueueNode
 ---@field public next QueueNode
 ---@field public prev QueueNode
@@ -171,6 +176,18 @@ function M.queue:move(index, target)
 	target_node.prev = to_move
 end
 
+---@return function
+function M.queue:iter()
+	local curr = self._head.next
+	return function()
+		if curr ~= self._tail then
+			local value = curr.val
+			curr = curr.next
+			return value
+		end
+	end
+end
+
 ---@class ActionQueue
 ---@field private _queue Queue
 ---@field private _paused boolean
@@ -184,20 +201,30 @@ function M.ActionQueue:new()
 	return setmetatable(new_action_queue, { __index = self })
 end
 
----@param fun fun(epilogue:function)
+--- This function completes the currently running action and kicks off the next action in the queue if it exists
 ---@return self
-function M.ActionQueue:enqueue(fun)
-	local to_exec = function()
-		local epilogue = function()
-			self._queue:pop()
+function M.ActionQueue:epilogue()
+	self._queue:pop()
 
-			if not self._paused and not self._queue:empty() then
-				local next = self._queue:peek()
-				next()
-			end
-		end
-		fun(epilogue)
+	if not self._paused and not self._queue:empty() then
+		local next = self._queue:peek()
+		next()
 	end
+	return self
+end
+
+--- Action must be callable it does not matter if it is a functor or a function
+---@param action Callable
+---@return self
+function M.ActionQueue:enqueue(action)
+	local to_exec = {
+		action = action,
+	}
+	setmetatable(to_exec, {
+		__call = function()
+			to_exec.action()
+		end,
+	})
 
 	self._queue:push(to_exec)
 
@@ -240,6 +267,17 @@ end
 -- TODO: this needs to be fixed so that any in-progress actions dont break
 function M.ActionQueue:clear()
 	self._queue:clear()
+end
+
+-- Only should be used if the action queue is paused
+function M.ActionQueue:iter()
+	local iterator = self._queue:iter()
+	return function()
+		local value = iterator()
+		if value then
+			return value.action
+		end
+	end
 end
 
 function M.flatten_str_arr(arr)

@@ -271,7 +271,7 @@ end
 ---@field private _request_handlers table<string, function>
 M.Session = {}
 
----@param fun fun(epilogue:function)
+---@param fun Callable
 function M.Session:exec_function(fun)
 	self._action_queue:enqueue(fun)
 	return self
@@ -293,14 +293,14 @@ function M.Session:new(server, params, callback)
 	setmetatable(new_session, { __index = self })
 
 	local json_request = build_request("session/new", params)
-	new_session:exec_function(function(epilogue)
+	new_session:exec_function(function()
 		server:_send_request(json_request, function(json_response)
 			-- TODO: setup the session object
 			new_session._id = json_response.sessionId
 			if callback then
 				callback(json_response)
 			end
-			epilogue()
+			new_session._action_queue:epilogue()
 		end)
 	end)
 
@@ -312,7 +312,7 @@ end
 ---@param callback? Callback
 ---@return self
 function M.Session:set_config_option(id, value, callback)
-	self:exec_function(function(epilogue)
+	self:exec_function(function()
 		local params = {
 			sessionId = self._id,
 			configId = id,
@@ -325,7 +325,7 @@ function M.Session:set_config_option(id, value, callback)
 			if callback then
 				callback(json_response)
 			end
-			epilogue()
+			self._action_queue:epilogue()
 		end)
 	end)
 	return self
@@ -335,13 +335,13 @@ end
 ---@param callback? Callback
 ---@return self
 function M.Session:prompt(content_blocks, callback)
-	self:exec_function(function(epilogue)
+	self:exec_function(function()
 		local json_request = build_request("session/prompt", { sessionId = self._id, prompt = content_blocks })
 		self._server:_send_request(json_request, function(json_response)
 			if callback then
 				callback(json_response)
 			end
-			epilogue()
+			self._action_queue:epilogue()
 		end)
 	end)
 	return self

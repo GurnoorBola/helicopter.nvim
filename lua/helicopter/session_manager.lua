@@ -1,5 +1,6 @@
 local Servers = require("helicopter.servers")
 local Session = require("helicopter.agent").Session
+local Utils = require("helicopter.utils")
 local M = {}
 
 -- Managed Sessions are an abstraction for sessions that provide convenience features such as storing chat history
@@ -10,6 +11,8 @@ local M = {}
 ---@field name string
 ---@field cwd string
 ---@field history table
+---@field action_queue ActionQueue
+---@field busy boolean
 ---@field stale boolean
 ---@field session_config table[]
 ---@field package session Session
@@ -26,6 +29,8 @@ function ManagedSession:new(name, cwd, callback)
 		name = name,
 		cwd = cwd,
 		history = {},
+		busy = false,
+		action_queue = Utils.ActionQueue:new(),
 		stale = false,
 		session_config = {},
 		update_callbacks = {},
@@ -127,7 +132,8 @@ end
 ---@param callback? Callback
 ---@return ManagedSession
 function ManagedSession:prompt(prompts, callback)
-	local content_blocks = {}
+	local action = {}
+	action.content_blocks = {}
 	for _, prompt in pairs(prompts) do
 		local cb = {}
 		if prompt.text then
@@ -140,9 +146,21 @@ function ManagedSession:prompt(prompts, callback)
 		else
 			error("session_manager: cannot send prompt; unrecoginzed prompt type")
 		end
-		table.insert(content_blocks, cb)
+		table.insert(action.content_blocks, cb)
 	end
-	self.session:prompt(content_blocks, callback)
+	setmetatable(action, {
+		__call = function()
+			self.session:prompt(action.content_blocks, function(json_response)
+				if callback then
+					callback(json_response)
+				end
+				self.action_queue:epilogue()
+			end)
+		end,
+	})
+
+	self.action_queue:enqueue(action)
+
 	return self
 end
 
@@ -244,6 +262,46 @@ function M.session(opts)
 		else
 			M.set_active_session(name)
 			print("set active session: " .. name)
+		end
+		return
+	end
+	if command == "list" then
+		for name, session in pairs(session_map) do
+			if session == active_session then
+				print("*" .. name)
+			else
+				print(name)
+			end
+		end
+		return
+	end
+	--- TODO: this command parsing is pretty trash but it works for now so whatever
+	if command == "queue" then
+		local subcommand = opts.fargs[3]
+		if subcommand == "pause" then
+			active_session.action_queue:pause()
+		elseif subcommand == "resume" then
+			active_session.action_queue:resume()
+		elseif subcommand == "move" then
+			local index = tonumber(opts.fargs[4])
+			local target = tonumber(opts.fargs[5])
+			if not index or not target then
+				print("invalid arguments to move")
+				return
+			end
+			active_session.action_queue:move(index, target)
+		else
+			-- Print all prompts
+			print("queue: ")
+			local index = 0
+			for action in active_session.action_queue:iter() do
+				for _, prompt in ipairs(action.content_blocks) do
+					if prompt.type == "text" then
+						print(tostring(index) .. ": " .. prompt.text)
+						index = index + 1
+					end
+				end
+			end
 		end
 		return
 	end
