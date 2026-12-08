@@ -253,6 +253,9 @@ function Chat:open(on_submit)
 	vim.wo[self.history.winid].signcolumn = "no"
 
 	self.input:map("i", "<CR>", function()
+		-- TODO: if managed session has status busy add to managed session queue
+		-- then update the UI
+
 		local lines = vim.api.nvim_buf_get_lines(self.input.bufnr, 0, -1, false)
 		local flat_lines = Utils.flatten_str_arr(lines)
 		vim.api.nvim_buf_set_lines(self.input.bufnr, 0, -1, false, {})

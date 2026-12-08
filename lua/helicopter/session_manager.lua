@@ -282,6 +282,13 @@ function M.session(opts)
 			active_session.action_queue:pause()
 		elseif subcommand == "resume" then
 			active_session.action_queue:resume()
+		elseif subcommand == "remove" then
+			local index = tonumber(opts.fargs[4])
+			if not index then
+				print("invalid arguments to delete")
+				return
+			end
+			active_session.action_queue:remove(index)
 		elseif subcommand == "move" then
 			local index = tonumber(opts.fargs[4])
 			local target = tonumber(opts.fargs[5])
