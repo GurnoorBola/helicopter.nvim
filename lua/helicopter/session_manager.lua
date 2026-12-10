@@ -130,11 +130,12 @@ end
 
 ---@param prompts Prompt[]
 ---@param callback? Callback
+---@param on_send? Callable
 ---@return ManagedSession
-function ManagedSession:prompt(prompts, callback)
+function ManagedSession:prompt(prompts, callback, on_send)
 	local action = {}
 	action.content_blocks = {}
-	for _, prompt in pairs(prompts) do
+	for _, prompt in ipairs(prompts) do
 		local cb = {}
 		if prompt.text then
 			cb.type = "text"
@@ -150,6 +151,9 @@ function ManagedSession:prompt(prompts, callback)
 	end
 	setmetatable(action, {
 		__call = function()
+			if on_send then
+				on_send()
+			end
 			self.session:prompt(action.content_blocks, function(json_response)
 				if callback then
 					callback(json_response)
@@ -162,6 +166,15 @@ function ManagedSession:prompt(prompts, callback)
 	self.action_queue:enqueue(action)
 
 	return self
+end
+
+---@return JsonObject[]
+function ManagedSession:get_queue()
+	local res = {}
+	for functor in self.action_queue:iter() do
+		table.insert(res, functor.content_blocks)
+	end
+	return res
 end
 
 local session_map = {}

@@ -253,43 +253,43 @@ function Chat:open(on_submit)
 	vim.wo[self.history.winid].signcolumn = "no"
 
 	self.input:map("i", "<CR>", function()
-		-- TODO: if managed session has status busy add to managed session queue
-		-- then update the UI
-
 		local lines = vim.api.nvim_buf_get_lines(self.input.bufnr, 0, -1, false)
 		local flat_lines = Utils.flatten_str_arr(lines)
 		vim.api.nvim_buf_set_lines(self.input.bufnr, 0, -1, false, {})
 		vim.api.nvim_input("i")
 
-		vim.bo[self.history.bufnr].modifiable = true
-		local num_lines = vim.api.nvim_buf_line_count(self.history.bufnr)
-		local last_line_index = num_lines == 0 and 0 or num_lines - 1
-		vim.api.nvim_buf_set_extmark(self.history.bufnr, ns_id, last_line_index, 0, {
-			virt_text = { { USER_ICON, Highlight.Info } },
-			virt_text_pos = "inline",
-			right_gravity = false,
-		})
+		local agent_icon_id
+		local agent_line_start
 
-		vim.api.nvim_buf_set_text(self.history.bufnr, last_line_index, 0, last_line_index, 0, { lines[1] })
-		table.remove(lines, 1)
+		local on_send = function()
+			vim.bo[self.history.bufnr].modifiable = true
+			local num_lines = vim.api.nvim_buf_line_count(self.history.bufnr)
+			local last_line_index = num_lines == 0 and 0 or num_lines - 1
+			vim.api.nvim_buf_set_extmark(self.history.bufnr, ns_id, last_line_index, 0, {
+				virt_text = { { USER_ICON, Highlight.Info } },
+				virt_text_pos = "inline",
+				right_gravity = false,
+			})
 
-		vim.api.nvim_buf_set_lines(self.history.bufnr, -1, -1, false, lines)
+			vim.api.nvim_buf_set_text(self.history.bufnr, last_line_index, 0, last_line_index, 0, { lines[1] })
+			table.remove(lines, 1)
 
-		vim.api.nvim_buf_set_lines(self.history.bufnr, -1, -1, false, { "", "" })
+			vim.api.nvim_buf_set_lines(self.history.bufnr, -1, -1, false, lines)
 
-		local agent_line_start = vim.api.nvim_buf_line_count(self.history.bufnr) - 1
+			vim.api.nvim_buf_set_lines(self.history.bufnr, -1, -1, false, { "", "" })
 
-		local agent_icon_id = vim.api.nvim_buf_set_extmark(self.history.bufnr, ns_id, agent_line_start, 0, {
-			virt_text = { { AGENT_ICON, Highlight.Muted } },
-			virt_text_pos = "inline",
-			right_gravity = false,
-		})
+			agent_line_start = vim.api.nvim_buf_line_count(self.history.bufnr) - 1
 
-		vim.bo[self.history.bufnr].modifiable = false
+			agent_icon_id = vim.api.nvim_buf_set_extmark(self.history.bufnr, ns_id, agent_line_start, 0, {
+				virt_text = { { AGENT_ICON, Highlight.Muted } },
+				virt_text_pos = "inline",
+				right_gravity = false,
+			})
 
-		self.managed_session:prompt({ {
-			text = flat_lines,
-		} }, function(json_response)
+			vim.bo[self.history.bufnr].modifiable = false
+		end
+
+		local callback = function(json_response)
 			if not self.history.bufnr then
 				-- this means that the UI was cleaned up before session could finish
 				return
@@ -319,7 +319,11 @@ function Chat:open(on_submit)
 				render:clear(self.history.bufnr)
 				render:render(self.history.bufnr)
 			end
-		end)
+		end
+
+		self.managed_session:prompt({ {
+			text = flat_lines,
+		} }, callback, on_send)
 
 		if on_submit then
 			on_submit(flat_lines)
