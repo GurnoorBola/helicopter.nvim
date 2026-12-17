@@ -233,6 +233,10 @@ function M.Server:get_id()
 	return self._id
 end
 
+function M.Server:get_cmd()
+	return self._cmd
+end
+
 ---@param params JsonObject
 ---@param callback? Callback
 ---@return Session

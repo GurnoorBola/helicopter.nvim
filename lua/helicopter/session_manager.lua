@@ -10,6 +10,9 @@ local M = {}
 ---@class ManagedSession
 ---@field name string
 ---@field cwd string
+---@field agent_cmd string
+---@field session_id string
+---@field loaded_history table
 ---@field history table
 ---@field action_queue ActionQueue
 ---@field busy boolean
@@ -28,6 +31,7 @@ function ManagedSession:new(name, cwd, callback)
 	local new_session_data = {
 		name = name,
 		cwd = cwd,
+		loaded_history = {},
 		history = {},
 		busy = false,
 		action_queue = Utils.ActionQueue:new(),
@@ -36,6 +40,7 @@ function ManagedSession:new(name, cwd, callback)
 		update_callbacks = {},
 	}
 	local server = Servers.get_server()
+	new_session_data.agent_cmd = server:get_cmd()
 	local session = server:new_session({
 		cwd = cwd,
 		mcpServers = {
@@ -43,6 +48,7 @@ function ManagedSession:new(name, cwd, callback)
 		},
 	}, function(json_response)
 		new_session_data.session_config = json_response.configOptions
+		new_session_data.session_id = json_response.sessionId
 		if callback then
 			callback(json_response)
 		end
@@ -54,6 +60,54 @@ function ManagedSession:new(name, cwd, callback)
 		new_session_data:handle_update(json_response)
 	end)
 	return new_session_data
+end
+
+---@return ManagedSession
+function ManagedSession:create_stale(name, cwd, agent_cmd, session_id)
+	local new_session_data = {
+		name = name,
+		cwd = cwd,
+		agent_cmd = agent_cmd,
+		session_id = session_id,
+		loaded_history = {},
+		history = {},
+		busy = false,
+		action_queue = Utils.ActionQueue:new(),
+		stale = true,
+		session_config = {},
+		update_callbacks = {},
+	}
+	return setmetatable(new_session_data, { __index = self })
+end
+
+---@param callback Callback
+---@return ManagedSession
+function ManagedSession:load(callback)
+	if not self.stale then
+		return self
+	end
+	local server = Servers.get_server(self.agent_cmd)
+	if not server then
+		server = Servers.start_server(self.agent_cmd)
+	end
+	local session = server:new_session({
+		cwd = self.cwd,
+		mcpServers = {
+			-- TODO: configure mcp servers to give new sessions
+		},
+	}, function(json_response)
+		self.session_config = json_response.configOptions
+		if callback then
+			callback(json_response)
+		end
+	end)
+	self.session = session
+
+	self.update_callbacks = self:on_update(function(json_response)
+		self:handle_update(json_response)
+	end)
+	self.stale = false
+	return self
 end
 
 ---@package
@@ -177,39 +231,57 @@ function ManagedSession:get_queue()
 	return res
 end
 
-local session_map = {}
+---@class SessionManager
+---@field session_map table<string, ManagedSession>
+---@field active_session ManagedSession|nil
+local SessionManager = {}
 
----The session that the user is currently directly interacting with
----@type ManagedSession|nil
-local active_session = nil
+---@return SessionManager
+function SessionManager:new()
+	local new_session_manager = {
+		session_map = {},
+		active_session = nil,
+	}
+	return setmetatable(new_session_manager, { __index = self })
+end
 
----Creates a new managed session
 ---@param name string
 ---@param cwd string
 ---@param callback? Callback
 ---@return ManagedSession
-function M.new_session(name, cwd, callback)
+function SessionManager:new_session(name, cwd, callback)
 	local session_data = ManagedSession:new(name, cwd, callback)
-	session_map[name] = session_data
+	self.session_map[name] = session_data
 	return session_data
 end
 
+---@param name string
+---@param cwd string
+---@param agent_cmd string
+---@param session_id string
+---@return ManagedSession
+function SessionManager:add_stale_session(name, cwd, agent_cmd, session_id)
+	local stale_session = ManagedSession:create_stale(name, cwd, agent_cmd, session_id)
+	self.session_map[name] = stale_session
+	return stale_session
+end
+
 ---@return ManagedSession|nil
-function M.get_active_session()
-	return active_session
+function SessionManager:get_active_session()
+	return self.active_session
 end
 
 ---@param name string
-function M.set_active_session(name)
-	local managed_session = M.get_managed_session(name)
-	active_session = managed_session
-	return active_session
+function SessionManager:set_active_session(name)
+	local managed_session = self:get_managed_session(name)
+	self.active_session = managed_session
+	return self.active_session
 end
 
 ---@param name string
 ---@return boolean
-function M.managed_session_exists(name)
-	if session_map[name] then
+function SessionManager:managed_session_exists(name)
+	if self.session_map[name] then
 		return true
 	end
 	return false
@@ -217,24 +289,86 @@ end
 
 ---@param name string
 ---@return ManagedSession
-function M.get_managed_session(name)
-	if not session_map[name] then
+function SessionManager:get_managed_session(name)
+	if not self.session_map[name] then
 		error("session_manager: session " .. name .. " not found")
 	end
-	return session_map[name]
+	return self.session_map[name]
+end
+
+function SessionManager:del_managed_session(name)
+	local managed_session = self:get_managed_session(name)
+	managed_session:del_update_callbacks(managed_session.update_callbacks)
+	self.session_map[name] = nil
+end
+
+function SessionManager:cleanup()
+	for name, _ in pairs(self.session_map) do
+		self:del_managed_session(name)
+	end
+	self.active_session = nil
+end
+
+---@class Project
+---@field name string
+---@field root_dir string
+---@field session_manager SessionManager
+local Project = {}
+
+-- TODO: load all stale sessions to the session manager from the file
+
+---@param name? string
+---@return Project
+function Project:load(name)
+	local session_manager = SessionManager:new()
+	local new_project = {
+		name = name,
+		session_manager = session_manager,
+	}
+
+	return setmetatable(new_project, { __index = self })
+end
+
+---@type Project
+local active_project = Project:load()
+
+---Creates a new managed session
+---@param name string
+---@param cwd string
+---@param callback? Callback
+---@return ManagedSession
+function M.new_session(name, cwd, callback)
+	return active_project.session_manager:new_session(name, cwd, callback)
+end
+
+---@return ManagedSession|nil
+function M.get_active_session()
+	return active_project.session_manager:get_active_session()
+end
+
+---@param name string
+function M.set_active_session(name)
+	return active_project.session_manager:set_active_session(name)
+end
+
+---@param name string
+---@return boolean
+function M.managed_session_exists(name)
+	return active_project.session_manager:managed_session_exists(name)
+end
+
+---@param name string
+---@return ManagedSession
+function M.get_managed_session(name)
+	return active_project.session_manager:get_managed_session(name)
 end
 
 function M.del_managed_session(name)
-	local managed_session = M.get_managed_session(name)
-	managed_session:del_update_callbacks(managed_session.update_callbacks)
-	session_map[name] = nil
+	return active_project.session_manager:del_managed_session(name)
 end
 
 function M.cleanup()
-	for name, _ in pairs(session_map) do
-		M.del_managed_session(name)
-	end
-	active_session = nil
+	return active_project.session_manager:cleanup()
 end
 
 local dummy_id = 0
@@ -256,6 +390,7 @@ function M.session(opts)
 		M.set_active_session(name)
 		return
 	end
+	local active_session = M.get_active_session()
 	if command == "active" then
 		if not active_session then
 			print("no active session")
@@ -279,7 +414,7 @@ function M.session(opts)
 		return
 	end
 	if command == "list" then
-		for name, session in pairs(session_map) do
+		for name, session in pairs(active_project.session_manager.session_map) do
 			if session == active_session then
 				print("*" .. name)
 			else
@@ -330,5 +465,7 @@ function M.session(opts)
 		active_session:cancel()
 	end
 end
+
+function M.project() end
 
 return M

@@ -2,41 +2,47 @@ local M = {}
 
 local Agent = require("helicopter.agent")
 
+---@type table<string, Server>
 M._servers = {}
 
----@param cmd string[]
+---@param cmd string
 ---@return Server
 function M.start_server(cmd)
 	local server = Agent.Server:new(cmd)
-	local id = server:start()
+	server:start()
 	---@private
 	M._active = server
 	---@private
-	M._servers[id] = server
+	M._servers[cmd] = server
 	return server
 end
 
---- stops server with specified id
+--- stops server started with specified command
 --- stops active server if unspecified
----@param id? number
-function M.stop_server(id)
-	local server = M.get_server(id)
-	local server_id = server:get_id()
-	server:stop()
-
-	if not id then
+---@param cmd? string
+function M.stop_server(cmd)
+	if not cmd then
+		if not M._active then
+			return
+		end
+		local active_cmd = M._active:get_cmd()
+		local server = M._servers[active_cmd]
+		server:stop()
 		M._active = nil
+		return
 	end
-	if server_id then
-		M._servers[server_id] = nil
+	local server = M._servers[cmd]
+	if server then
+		server:stop()
+		M._servers[cmd] = nil
 	end
 end
 
----@param id? number
+---@param cmd? string
 ---@return Server
-function M.get_server(id)
-	if id then
-		return M._servers[id]
+function M.get_server(cmd)
+	if cmd then
+		return M._servers[cmd]
 	end
 	if not M._active then
 		error("Error: Failed to get server; no server started")

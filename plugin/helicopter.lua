@@ -23,6 +23,8 @@ local function handle_command(opts)
 		Helicopter.session_manager.session(opts)
 	elseif opts.fargs[1] == "Agent" then
 		-- TODO: low priority
+	elseif opts.fargs[1] == "Project" then
+		-- delegate to some handler which handles project create, project delete
 	end
 end
 
