@@ -11,7 +11,7 @@ local M = {}
 ---@class ManagedSession
 ---@field name string
 ---@field cwd string
----@field agent_cmd string
+---@field agent_cmd string[]
 ---@field session_id string
 ---@field loaded_history table
 ---@field history table
@@ -154,7 +154,7 @@ end
 ---@param update_info UpdateInfo
 function ManagedSession:del_update_callback(update_info)
 	if self.stale then
-		self:load()
+		return
 	end
 	return self.session:del_update_callback(update_info.update_type, update_info.id)
 end
@@ -335,6 +335,9 @@ function Project:cleanup()
 	self.active_session = nil
 end
 
+---@type Project
+local active_project
+
 local HELICOPTER_BASE_DIR = "~/.helicopter"
 local MAPPING_FILE = "mapping.json"
 local DEFAULT_PROJECT = "default"
@@ -358,7 +361,7 @@ end
 
 ---@param name string
 ---@return Project
-function M.project_create(name)
+function M.create_project(name)
 	local base = vim.fs.normalize(HELICOPTER_BASE_DIR)
 	local target = vim.fs.joinpath(base, name)
 	if vim.fn.isdirectory(target) == 1 then
@@ -384,7 +387,7 @@ end
 
 ---@param name? string
 ---@return Project
-function M.project_load(name)
+function M.load_project(name)
 	if name then
 		if not vim.fn.isdirectory(name) then
 			error("Project: failed to load project; project " .. name .. " doesn't exist")
@@ -393,14 +396,35 @@ function M.project_load(name)
 	end
 	local cwd = os.getenv("PWD") or io.popen("cd"):read()
 	local found_name = search_mapping(cwd)
-	if found_name then
-		return Project:new(found_name, cwd)
+	if active_project then
+		active_project:cleanup()
 	end
-	return Project:new(DEFAULT_PROJECT, cwd)
+	if found_name then
+		active_project = Project:new(found_name, cwd)
+	else
+		active_project = Project:new(DEFAULT_PROJECT, cwd)
+	end
+	return active_project
 end
 
----@type Project
-local active_project = M.project_load()
+function M.save_session(session_name)
+	-- make a directory for the session based on the session name
+	local managed_session = active_project:get_managed_session(session_name)
+	local base = vim.fs.normalize(HELICOPTER_BASE_DIR)
+	local project = vim.fs.joinpath(base, active_project.name)
+	local session_dir = vim.fs.joinpath(project, session_name)
+	vim.fs.mkdir(session_dir, { parents = true })
+
+	local data_filepath = vim.fs.joinpath(session_dir, "data")
+	-- make a data file that stores all metadata
+	local data = io.open(data_filepath, "w")
+	if not data then
+		error("Project: failed to save session; failed to create data file")
+	end
+
+	data:close()
+	-- later, save message history to history file
+end
 
 ---Creates a new managed session
 ---@param name string

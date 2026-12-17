@@ -8,7 +8,11 @@ local M = {}
 
 M.agent_data_dir = "~/.helicopter"
 
-M.agent_start_cmd = { "opencode", "acp" }
+M.default_server = "opencode"
+
+M.server_cmds = {
+	opencode = { "opencode", "acp" },
+}
 
 M.agent_writable_dir = { "~/.local", "~/.cache", "/tmp", "~/.opencode" }
 M.agent_writable_file = { "/dev/null" }

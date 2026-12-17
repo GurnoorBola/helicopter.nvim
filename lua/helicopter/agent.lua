@@ -169,7 +169,7 @@ function M.Server:start()
 
 	local start_cmd = {}
 	table.insert(start_cmd, agent_spawn_path)
-	for _, value in ipairs(Config.agent_start_cmd) do
+	for _, value in ipairs(self._cmd) do
 		table.insert(start_cmd, value)
 	end
 

@@ -26,7 +26,7 @@ function M.enable_plugin()
 
 	Ui.show_notifications()
 
-	local server = Servers.start_server(Config.agent_start_cmd)
+	local server = Servers.start_server(Config.default_server)
 
 	local client_title = Config.initialize_request.clientInfo.title
 	local client_version = Config.initialize_request.clientInfo.version
