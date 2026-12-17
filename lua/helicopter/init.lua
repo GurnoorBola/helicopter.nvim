@@ -26,6 +26,8 @@ function M.enable_plugin()
 
 	Ui.show_notifications()
 
+	M.session_manager.load_project()
+
 	local server = Servers.start_server(Config.default_server)
 
 	local client_title = Config.initialize_request.clientInfo.title
