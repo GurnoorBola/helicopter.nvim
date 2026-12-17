@@ -1,6 +1,7 @@
 local Servers = require("helicopter.servers")
 local Session = require("helicopter.agent").Session
 local Utils = require("helicopter.utils")
+local Json = require("helicopter.json")
 local M = {}
 
 -- Managed Sessions are an abstraction for sessions that provide convenience features such as storing chat history
@@ -80,7 +81,7 @@ function ManagedSession:create_stale(name, cwd, agent_cmd, session_id)
 	return setmetatable(new_session_data, { __index = self })
 end
 
----@param callback Callback
+---@param callback? Callback
 ---@return ManagedSession
 function ManagedSession:load(callback)
 	if not self.stale then
@@ -128,6 +129,9 @@ end
 ---@param callback Callback
 ---@return UpdateInfo
 function ManagedSession:on_update_type(update_type, callback)
+	if self.stale then
+		self:load()
+	end
 	local id = self.session:on_session_update(update_type, callback)
 	local update_info = { update_type = update_type, id = id }
 	return update_info
@@ -136,6 +140,9 @@ end
 ---@param callback Callback
 ---@return UpdateInfo[]
 function ManagedSession:on_update(callback)
+	if self.stale then
+		self:load()
+	end
 	local update_info_list = {}
 	for _, update_type in pairs(Session.UpdateType) do
 		local update_info = self:on_update_type(update_type, callback)
@@ -146,6 +153,9 @@ end
 
 ---@param update_info UpdateInfo
 function ManagedSession:del_update_callback(update_info)
+	if self.stale then
+		self:load()
+	end
 	return self.session:del_update_callback(update_info.update_type, update_info.id)
 end
 
@@ -160,6 +170,9 @@ end
 ---@param value boolean|string
 ---@param callback? Callback
 function ManagedSession:set_config_option(id, value, callback)
+	if self.stale then
+		self:load()
+	end
 	self.session:set_config_option(id, value, function(json_response)
 		self.session_config = json_response.configOptions
 		if callback then
@@ -187,6 +200,9 @@ end
 ---@param on_send? Callable
 ---@return ManagedSession
 function ManagedSession:prompt(prompts, callback, on_send)
+	if self.stale then
+		self:load()
+	end
 	local action = {}
 	action.content_blocks = {}
 	for _, prompt in ipairs(prompts) do
@@ -231,25 +247,35 @@ function ManagedSession:get_queue()
 	return res
 end
 
----@class SessionManager
+---@class Project
+---@field name string
+---@field root_dir string
 ---@field session_map table<string, ManagedSession>
 ---@field active_session ManagedSession|nil
-local SessionManager = {}
+local Project = {}
 
----@return SessionManager
-function SessionManager:new()
-	local new_session_manager = {
+-- TODO: load all stale sessions to the session manager from the file
+-- Project name cannot be "default" or contain / or |
+
+---@param name string
+---@param root_dir string
+---@return Project
+function Project:new(name, root_dir)
+	local new_project = {
+		name = name,
+		root_dir = root_dir,
 		session_map = {},
 		active_session = nil,
 	}
-	return setmetatable(new_session_manager, { __index = self })
+
+	return setmetatable(new_project, { __index = self })
 end
 
 ---@param name string
 ---@param cwd string
 ---@param callback? Callback
 ---@return ManagedSession
-function SessionManager:new_session(name, cwd, callback)
+function Project:new_session(name, cwd, callback)
 	local session_data = ManagedSession:new(name, cwd, callback)
 	self.session_map[name] = session_data
 	return session_data
@@ -260,19 +286,19 @@ end
 ---@param agent_cmd string
 ---@param session_id string
 ---@return ManagedSession
-function SessionManager:add_stale_session(name, cwd, agent_cmd, session_id)
+function Project:add_stale_session(name, cwd, agent_cmd, session_id)
 	local stale_session = ManagedSession:create_stale(name, cwd, agent_cmd, session_id)
 	self.session_map[name] = stale_session
 	return stale_session
 end
 
 ---@return ManagedSession|nil
-function SessionManager:get_active_session()
+function Project:get_active_session()
 	return self.active_session
 end
 
 ---@param name string
-function SessionManager:set_active_session(name)
+function Project:set_active_session(name)
 	local managed_session = self:get_managed_session(name)
 	self.active_session = managed_session
 	return self.active_session
@@ -280,7 +306,7 @@ end
 
 ---@param name string
 ---@return boolean
-function SessionManager:managed_session_exists(name)
+function Project:managed_session_exists(name)
 	if self.session_map[name] then
 		return true
 	end
@@ -289,48 +315,92 @@ end
 
 ---@param name string
 ---@return ManagedSession
-function SessionManager:get_managed_session(name)
+function Project:get_managed_session(name)
 	if not self.session_map[name] then
 		error("session_manager: session " .. name .. " not found")
 	end
 	return self.session_map[name]
 end
 
-function SessionManager:del_managed_session(name)
+function Project:del_managed_session(name)
 	local managed_session = self:get_managed_session(name)
 	managed_session:del_update_callbacks(managed_session.update_callbacks)
 	self.session_map[name] = nil
 end
 
-function SessionManager:cleanup()
+function Project:cleanup()
 	for name, _ in pairs(self.session_map) do
 		self:del_managed_session(name)
 	end
 	self.active_session = nil
 end
 
----@class Project
----@field name string
----@field root_dir string
----@field session_manager SessionManager
-local Project = {}
+local HELICOPTER_BASE_DIR = "~/.helicopter"
+local MAPPING_FILE = "mapping.json"
+local DEFAULT_PROJECT = "default"
 
--- TODO: load all stale sessions to the session manager from the file
+---@return string?
+local function search_mapping(dir)
+	local base = vim.fs.normalize(HELICOPTER_BASE_DIR)
+	local mapping = io.open(vim.fs.joinpath(base, MAPPING_FILE), "r")
+	if not mapping then
+		return
+	end
+	for line in mapping:lines() do
+		local entry = Json.decode(line)
+		local project_dir, project_name = entry[1], entry[2]
+		if project_dir == dir then
+			return project_name
+		end
+	end
+	mapping:close()
+end
+
+---@param name string
+---@return Project
+function M.project_create(name)
+	local base = vim.fs.normalize(HELICOPTER_BASE_DIR)
+	local target = vim.fs.joinpath(base, name)
+	if vim.fn.isdirectory(target) == 1 then
+		error("Project: failed to create project; project with that name already exists")
+	end
+	local cwd = os.getenv("PWD") or io.popen("cd"):read()
+	if search_mapping(cwd) then
+		error("Project: failed to create project; project for that directory already exists")
+	end
+	-- create helicopter directory if it doesnt exist
+	vim.fs.mkdir(base, { parents = true })
+	local mapping = io.open(vim.fs.joinpath(base, MAPPING_FILE), "a")
+	if not mapping then
+		error("Project: failed to create project; failed to append mapping")
+	end
+	mapping:write(Json.encode({ cwd, name }) .. "\n")
+	mapping:close()
+
+	vim.fs.mkdir(target, { parents = true })
+
+	return Project:new(name, cwd)
+end
 
 ---@param name? string
 ---@return Project
-function Project:load(name)
-	local session_manager = SessionManager:new()
-	local new_project = {
-		name = name,
-		session_manager = session_manager,
-	}
-
-	return setmetatable(new_project, { __index = self })
+function M.project_load(name)
+	if name then
+		if not vim.fn.isdirectory(name) then
+			error("Project: failed to load project; project " .. name .. " doesn't exist")
+		end
+		-- TODO: load sessions from the directory
+	end
+	local cwd = os.getenv("PWD") or io.popen("cd"):read()
+	local found_name = search_mapping(cwd)
+	if found_name then
+		return Project:new(found_name, cwd)
+	end
+	return Project:new(DEFAULT_PROJECT, cwd)
 end
 
 ---@type Project
-local active_project = Project:load()
+local active_project = M.project_load()
 
 ---Creates a new managed session
 ---@param name string
@@ -338,37 +408,37 @@ local active_project = Project:load()
 ---@param callback? Callback
 ---@return ManagedSession
 function M.new_session(name, cwd, callback)
-	return active_project.session_manager:new_session(name, cwd, callback)
+	return active_project:new_session(name, cwd, callback)
 end
 
 ---@return ManagedSession|nil
 function M.get_active_session()
-	return active_project.session_manager:get_active_session()
+	return active_project:get_active_session()
 end
 
 ---@param name string
 function M.set_active_session(name)
-	return active_project.session_manager:set_active_session(name)
+	return active_project:set_active_session(name)
 end
 
 ---@param name string
 ---@return boolean
 function M.managed_session_exists(name)
-	return active_project.session_manager:managed_session_exists(name)
+	return active_project:managed_session_exists(name)
 end
 
 ---@param name string
 ---@return ManagedSession
 function M.get_managed_session(name)
-	return active_project.session_manager:get_managed_session(name)
+	return active_project:get_managed_session(name)
 end
 
 function M.del_managed_session(name)
-	return active_project.session_manager:del_managed_session(name)
+	return active_project:del_managed_session(name)
 end
 
 function M.cleanup()
-	return active_project.session_manager:cleanup()
+	return active_project:cleanup()
 end
 
 local dummy_id = 0
@@ -414,11 +484,13 @@ function M.session(opts)
 		return
 	end
 	if command == "list" then
-		for name, session in pairs(active_project.session_manager.session_map) do
+		for name, session in pairs(active_project.session_map) do
 			if session == active_session then
-				print("*" .. name)
+				print("* " .. name)
+			elseif session.stale then
+				print("~ " .. name)
 			else
-				print(name)
+				print("  " .. name)
 			end
 		end
 		return
@@ -466,6 +538,14 @@ function M.session(opts)
 	end
 end
 
-function M.project() end
+function M.project(opts)
+	local command = opts.fargs[2]
+	if command == "create" then
+		local name = opts.fargs[3]
+		M.project_create(name)
+	else
+		print("Current Project: " .. active_project.name)
+	end
+end
 
 return M
