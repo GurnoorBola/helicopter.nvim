@@ -11,7 +11,7 @@ local M = {}
 ---@class ManagedSession
 ---@field name string
 ---@field cwd string
----@field agent_cmd string[]
+---@field agent string
 ---@field session_id string
 ---@field loaded_history table
 ---@field history table
@@ -40,8 +40,9 @@ function ManagedSession:new(name, cwd, callback)
 		session_config = {},
 		update_callbacks = {},
 	}
-	local server = Servers.get_server()
-	new_session_data.agent_cmd = server:get_cmd()
+	local server, agent_name = Servers.get_server()
+	-- TODO: this needs to change
+	new_session_data.agent = agent_name
 	local session = server:new_session({
 		cwd = cwd,
 		mcpServers = {
@@ -64,11 +65,11 @@ function ManagedSession:new(name, cwd, callback)
 end
 
 ---@return ManagedSession
-function ManagedSession:create_stale(name, cwd, agent_cmd, session_id)
+function ManagedSession:create_stale(name, cwd, agent, session_id)
 	local new_session_data = {
 		name = name,
 		cwd = cwd,
-		agent_cmd = agent_cmd,
+		agent = agent,
 		session_id = session_id,
 		loaded_history = {},
 		history = {},
@@ -87,15 +88,18 @@ function ManagedSession:load(callback)
 	if not self.stale then
 		return self
 	end
-	local server = Servers.get_server(self.agent_cmd)
+	self.stale = false
+
+	local server = Servers.get_server(self.agent)
 	if not server then
-		server = Servers.start_server(self.agent_cmd)
+		server = Servers.start_server(self.agent)
 	end
-	local session = server:new_session({
+	local session = server:resume_session({
 		cwd = self.cwd,
 		mcpServers = {
 			-- TODO: configure mcp servers to give new sessions
 		},
+		sessionId = self.session_id,
 	}, function(json_response)
 		self.session_config = json_response.configOptions
 		if callback then
@@ -107,7 +111,6 @@ function ManagedSession:load(callback)
 	self.update_callbacks = self:on_update(function(json_response)
 		self:handle_update(json_response)
 	end)
-	self.stale = false
 	return self
 end
 
@@ -339,6 +342,9 @@ end
 local active_project
 
 local HELICOPTER_BASE_DIR = "~/.helicopter"
+local PROJECT_SESSION_DIR = "sessions"
+local PROJECT_DATA_FILE = "project_data.json"
+local SESSION_DATA_FILE = "session_data.json"
 local MAPPING_FILE = "mapping.json"
 local DEFAULT_PROJECT = "default"
 
@@ -363,8 +369,8 @@ end
 ---@return Project
 function M.create_project(name)
 	local base = vim.fs.normalize(HELICOPTER_BASE_DIR)
-	local target = vim.fs.joinpath(base, name)
-	if vim.fn.isdirectory(target) == 1 then
+	local project_path = vim.fs.joinpath(base, name)
+	if vim.fn.isdirectory(project_path) == 1 then
 		error("Project: failed to create project; project with that name already exists")
 	end
 	local cwd = os.getenv("PWD") or io.popen("cd"):read()
@@ -373,14 +379,28 @@ function M.create_project(name)
 	end
 	-- create helicopter directory if it doesnt exist
 	vim.fs.mkdir(base, { parents = true })
+
+	vim.fs.mkdir(project_path, { parents = true })
+	local project_data_file = io.open(vim.fs.joinpath(project_path, PROJECT_DATA_FILE), "w")
+	if not project_data_file then
+		vim.fs.rm(vim.uv.fs_realpath(project_path) or project_path, { recursive = true })
+		error("Project: failed to create project; failed to write project data file")
+	end
+	local project_data = {
+		root = cwd,
+	}
+	project_data_file:write(Json.encode(project_data))
+	project_data_file:close()
+
+	-- TODO: this needs to be changed to a json object so removal of project is easier
+
 	local mapping = io.open(vim.fs.joinpath(base, MAPPING_FILE), "a")
 	if not mapping then
+		vim.fs.rm(vim.uv.fs_realpath(project_path) or project_path, { recursive = true })
 		error("Project: failed to create project; failed to append mapping")
 	end
 	mapping:write(Json.encode({ cwd, name }) .. "\n")
 	mapping:close()
-
-	vim.fs.mkdir(target, { parents = true })
 
 	return Project:new(name, cwd)
 end
@@ -388,22 +408,48 @@ end
 ---@param name? string
 ---@return Project
 function M.load_project(name)
-	if name then
-		if not vim.fn.isdirectory(name) then
-			error("Project: failed to load project; project " .. name .. " doesn't exist")
-		end
-		-- TODO: load sessions from the directory
-	end
+	-- TODO: fix this to update the project metadata and use the root of the project for the project object
+
+	local project_name = name
+	local base = vim.fs.normalize(HELICOPTER_BASE_DIR)
+	local project_path = vim.fs.joinpath(base, project_name)
 	local cwd = os.getenv("PWD") or io.popen("cd"):read()
-	local found_name = search_mapping(cwd)
+	if not project_name then
+		project_name = search_mapping(cwd) or DEFAULT_PROJECT
+	end
 	if active_project then
 		active_project:cleanup()
 	end
-	if found_name then
-		active_project = Project:new(found_name, cwd)
-	else
-		active_project = Project:new(DEFAULT_PROJECT, cwd)
+
+	active_project = Project:new(project_name, cwd)
+	-- for every directoy in the project with that name
+	-- add all stale sessions to the session map
+	local project_session_dir = vim.fs.joinpath(project_path, project_name, PROJECT_SESSION_DIR)
+	for session_name, type in vim.fs.dir(project_session_dir) do
+		if type == "directory" then
+			local session_data_file =
+				io.open(vim.fs.joinpath(project_session_dir, session_name, SESSION_DATA_FILE), "r")
+			if not session_data_file then
+				error("Project: failed to load project; failed to open session metadata")
+			end
+			local session_data_encoded = session_data_file:read()
+			if not session_data_encoded then
+				session_data_file:close()
+				error("Project: failed to load project; failed to read session metadata")
+			end
+			-- WARN: there could be a case where the fields are wrong in the metadata but that is not checked here
+			local session_data = Json.decode(session_data_encoded)
+
+			active_project.session_map[session_name] = ManagedSession:create_stale(
+				session_data.name,
+				session_data.cwd,
+				session_data.agent,
+				session_data.session_id
+			)
+			session_data_file:close()
+		end
 	end
+
 	return active_project
 end
 
@@ -411,16 +457,25 @@ function M.save_session(session_name)
 	-- make a directory for the session based on the session name
 	local managed_session = active_project:get_managed_session(session_name)
 	local base = vim.fs.normalize(HELICOPTER_BASE_DIR)
-	local project = vim.fs.joinpath(base, active_project.name)
-	local session_dir = vim.fs.joinpath(project, session_name)
+	local project_sessions = vim.fs.joinpath(base, active_project.name, PROJECT_SESSION_DIR)
+	local session_dir = vim.fs.joinpath(project_sessions, session_name)
 	vim.fs.mkdir(session_dir, { parents = true })
 
-	local data_filepath = vim.fs.joinpath(session_dir, "data")
+	local data_filepath = vim.fs.joinpath(session_dir, SESSION_DATA_FILE)
 	-- make a data file that stores all metadata
 	local data = io.open(data_filepath, "w")
 	if not data then
 		error("Project: failed to save session; failed to create data file")
 	end
+
+	local to_save = {
+		name = managed_session.name,
+		agent = managed_session.agent,
+		cwd = managed_session.cwd,
+		session_id = managed_session.session_id,
+	}
+
+	data:write(Json.encode(to_save))
 
 	data:close()
 	-- later, save message history to history file
@@ -485,16 +540,16 @@ function M.session(opts)
 		return
 	end
 	local active_session = M.get_active_session()
-	if command == "active" then
-		if not active_session then
-			print("no active session")
-		else
-			print("active session: " .. active_session.name)
+	if command == "list" then
+		for name, session in pairs(active_project.session_map) do
+			if session == active_session then
+				print("* " .. name)
+			elseif session.stale then
+				print("~ " .. name)
+			else
+				print("  " .. name)
+			end
 		end
-		return
-	end
-	if not active_session then
-		print("no active session")
 		return
 	end
 	if command == "set" then
@@ -507,17 +562,27 @@ function M.session(opts)
 		end
 		return
 	end
-	if command == "list" then
-		for name, session in pairs(active_project.session_map) do
-			if session == active_session then
-				print("* " .. name)
-			elseif session.stale then
-				print("~ " .. name)
-			else
-				print("  " .. name)
-			end
+	if command == "active" then
+		if not active_session then
+			print("no active session")
+		else
+			print("active session: " .. active_session.name)
 		end
 		return
+	end
+	if not active_session then
+		print("no active session")
+		return
+	end
+	if command == "save" then
+		local name = opts.fargs[3]
+		if name then
+			M.save_session(name)
+		else
+			name = active_session.name
+			M.save_session(name)
+		end
+		print("session " .. name .. " saved to project " .. active_project.name)
 	end
 	--- TODO: this command parsing is pretty trash but it works for now so whatever
 	if command == "queue" then
@@ -566,7 +631,7 @@ function M.project(opts)
 	local command = opts.fargs[2]
 	if command == "create" then
 		local name = opts.fargs[3]
-		M.project_create(name)
+		M.create_project(name)
 	else
 		print("Current Project: " .. active_project.name)
 	end

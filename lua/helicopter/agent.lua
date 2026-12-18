@@ -252,6 +252,30 @@ function M.Server:new_session(params, callback)
 	return session
 end
 
+---@param params JsonObject
+---@param callback? Callback
+---@return Session
+function M.Server:load_session(params, callback)
+	self._sessions[params.sessionId] = M.Session:load(self, params, function(json_response)
+		if callback then
+			callback(json_response)
+		end
+	end)
+	return self._sessions[params.sessionId]
+end
+
+---@param params JsonObject
+---@param callback? Callback
+---@return Session
+function M.Server:resume_session(params, callback)
+	self._sessions[params.sessionId] = M.Session:resume(self, params, function(json_response)
+		if callback then
+			callback(json_response)
+		end
+	end)
+	return self._sessions[params.sessionId]
+end
+
 ---@param session Session
 ---@param callback? Callback
 function M.Server:delete_session(session, callback)
@@ -301,6 +325,64 @@ function M.Session:new(server, params, callback)
 		server:_send_request(json_request, function(json_response)
 			-- TODO: setup the session object
 			new_session._id = json_response.sessionId
+			if callback then
+				callback(json_response)
+			end
+			new_session._action_queue:epilogue()
+		end)
+	end)
+
+	return new_session
+end
+
+---@param server Server
+---@param params JsonObject
+---@param callback? Callback
+---@return Session
+function M.Session:load(server, params, callback)
+	local new_session = {
+		_server = server,
+		_id = params.sessionId,
+		-- Handlers for when session recieves a notification or request
+		_event_handlers = {},
+		_action_queue = Utils.ActionQueue:new(),
+	}
+
+	setmetatable(new_session, { __index = self })
+
+	local json_request = build_request("session/load", params)
+	new_session:exec_function(function()
+		server:_send_request(json_request, function(json_response)
+			-- TODO: setup the session object
+			if callback then
+				callback(json_response)
+			end
+			new_session._action_queue:epilogue()
+		end)
+	end)
+
+	return new_session
+end
+
+---@param server Server
+---@param params JsonObject
+---@param callback? Callback
+---@return Session
+function M.Session:resume(server, params, callback)
+	local new_session = {
+		_server = server,
+		_id = params.sessionId,
+		-- Handlers for when session recieves a notification or request
+		_event_handlers = {},
+		_action_queue = Utils.ActionQueue:new(),
+	}
+
+	setmetatable(new_session, { __index = self })
+
+	local json_request = build_request("session/resume", params)
+	new_session:exec_function(function()
+		server:_send_request(json_request, function(json_response)
+			-- TODO: setup the session object
 			if callback then
 				callback(json_response)
 			end

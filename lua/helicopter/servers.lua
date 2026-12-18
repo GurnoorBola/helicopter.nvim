@@ -51,15 +51,15 @@ function M.stop_server(agent)
 end
 
 ---@param agent? string
----@return Server
+---@return Server, string
 function M.get_server(agent)
 	if agent then
-		return M._servers[agent]
+		return M._servers[agent], agent
 	end
 	if not M._active then
 		error("Error: Failed to get server; no server started")
 	end
-	return M._active.server
+	return M._active.server, M._active.agent_name
 end
 
 return M
